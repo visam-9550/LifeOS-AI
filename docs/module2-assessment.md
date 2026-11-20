@@ -1,6 +1,6 @@
 # Module 2 – Implementation Assessment (pre-implementation)
 
-Status: **assessment only. No Module 2 code has been written yet.**
+Status: assessment (written before implementation). **Phase 1 is now implemented: see `docs/module2-phase1.md`.** B1 and B3 are resolved (B2: rotate the key yourself).
 Written for: the LifeOS AI maintainers, as the checkpoint before Phase 1.
 
 ## 0. Blockers found in Module 1 (resolve before Phase 1)

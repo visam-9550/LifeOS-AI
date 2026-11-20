@@ -104,6 +104,85 @@ class WorkflowError(AppError):
     status_code, code, message = 500, "assistant_workflow_failed", "The assistant could not process this request."
 
 
+# ---------------------------------------------------------------- Module 2: execution errors
+class ExecutionError(AppError):
+    """Base for specialist-agent execution failures. `user_error` separates "fix your request" from system faults."""
+    status_code, code, message = 422, "execution_failed", "The requested operation could not be completed."
+    user_error = False
+
+
+class AgentNotFoundError(ExecutionError):
+    status_code, code, message, user_error = 404, "agent_not_found", "That capability is not available.", True
+
+
+class AgentDisabledError(ExecutionError):
+    status_code, code, message, user_error = 409, "agent_disabled", "That capability is currently disabled.", True
+
+
+class UnsupportedActionError(ExecutionError):
+    status_code, code, message, user_error = 422, "unsupported_action", "I can't perform that operation yet.", True
+
+
+class InvalidExecutionPlanError(ExecutionError):
+    status_code, code, message = 422, "invalid_execution_plan", "I couldn't turn that request into a safe plan."
+
+
+class MissingRequiredEntityError(ExecutionError):
+    status_code, code, message, user_error = 422, "missing_required_entity", "More details are needed to do that.", True
+
+
+class AuthorizationFailedError(ExecutionError):
+    status_code, code, message, user_error = 403, "authorization_failed", "You are not authorized to run this operation.", True
+
+
+class ConfirmationRequiredError(ExecutionError):
+    status_code, code, message, user_error = 409, "confirmation_required", "This operation needs your confirmation first.", True
+
+
+class ConfirmationExpiredError(ExecutionError):
+    status_code, code, message, user_error = 410, "confirmation_expired", "This confirmation has expired. Please ask again.", True
+
+
+class ToolNotFoundError(ExecutionError):
+    status_code, code, message = 404, "tool_not_found", "The required tool is not available."
+
+
+class ToolValidationError(ExecutionError):
+    status_code, code, message, user_error = 422, "tool_validation_failed", "Some details of the request are invalid.", True
+
+
+class ToolTimeoutError(ExecutionError):
+    status_code, code, message = 504, "tool_timeout", "The operation took too long and was stopped."
+
+
+class ProviderNotConnectedError(ExecutionError):
+    status_code, code, message, user_error = 409, "provider_not_connected", "The required service is not connected.", True
+
+
+class ProviderError(ExecutionError):
+    status_code, code, message = 502, "provider_error", "The external service failed."
+
+
+class ExecutionFailedError(ExecutionError):
+    status_code, code, message = 500, "execution_failed", "The operation failed."
+
+
+class PartialExecutionFailureError(ExecutionError):
+    status_code, code, message = 500, "partial_execution_failure", "Some parts of the request could not be completed."
+
+
+class ExecutionCancelledError(ExecutionError):
+    status_code, code, message, user_error = 409, "execution_cancelled", "This operation was cancelled.", True
+
+
+class ExecutionNotFoundError(NotFoundError):
+    code, message = "execution_not_found", "Execution not found."
+
+
+class ExecutionStateError(ExecutionError):
+    status_code, code, message, user_error = 409, "invalid_execution_state", "This operation is not in a state that allows that.", True
+
+
 def error_body(code: str, message: str, details: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     return {"error": {"code": code, "message": message, "request_id": get_request_id(), "details": details}}
 

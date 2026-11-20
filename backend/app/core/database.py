@@ -5,6 +5,12 @@ from pymongo.asynchronous.database import AsyncDatabase
 from app.core.config import Settings
 
 
+# Retention: tool logs are diagnostics (90 days). Confirmation rows are purged 7 days after they expire;
+# the execution record keeps the permanent outcome, so history survives.
+TOOL_LOG_RETENTION_SECONDS = 90 * 24 * 3600
+CONFIRMATION_RETENTION_SECONDS = 7 * 24 * 3600
+
+
 class Database:
     """Thin wrapper exposing the collections used by the app (easy to fake in tests)."""
 
@@ -16,6 +22,11 @@ class Database:
         self.messages = db["messages"]
         self.sessions = db["sessions"]
         self.execution_failures = db["execution_failures"]
+        # Module 2
+        self.execution_plans = db["execution_plans"]
+        self.executions = db["executions"]
+        self.tool_execution_logs = db["tool_execution_logs"]
+        self.pending_confirmations = db["pending_confirmations"]
 
     async def ping(self) -> None:
         await self._db.command("ping")
@@ -35,6 +46,24 @@ class Database:
         await self.sessions.create_index("user_id", name="session_user")
         await self.sessions.create_index("expires_at", expireAfterSeconds=0, name="ttl_expires")
         await self.execution_failures.create_index([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user_created")
+
+        # --- Module 2 ---
+        # One plan / one execution per user message: a retried chat request resumes instead of duplicating work.
+        await self.execution_plans.create_index([("user_id", ASCENDING), ("user_message_id", ASCENDING)], unique=True,
+                                                name="uniq_plan_per_message")
+        await self.executions.create_index([("user_id", ASCENDING), ("user_message_id", ASCENDING)], unique=True,
+                                           name="uniq_execution_per_message")
+        await self.executions.create_index([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user_created")
+        await self.executions.create_index([("user_id", ASCENDING), ("conversation_id", ASCENDING)], name="user_conversation")
+        # The unique step claim is the duplicate-operation guard for tools.
+        await self.tool_execution_logs.create_index(
+            [("user_id", ASCENDING), ("execution_id", ASCENDING), ("step_id", ASCENDING)], unique=True, name="uniq_step_claim")
+        await self.tool_execution_logs.create_index("created_at", expireAfterSeconds=TOOL_LOG_RETENTION_SECONDS,
+                                                    name="ttl_tool_logs")
+        await self.pending_confirmations.create_index([("user_id", ASCENDING), ("execution_id", ASCENDING)], unique=True,
+                                                      name="uniq_confirmation_per_execution")
+        await self.pending_confirmations.create_index("expires_at", expireAfterSeconds=CONFIRMATION_RETENTION_SECONDS,
+                                                      name="ttl_confirmations")
 
     async def close(self) -> None:
         if self._client is not None:

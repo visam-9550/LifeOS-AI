@@ -51,7 +51,48 @@ export type AgentName =
   | "general_assistant" | "planner_agent" | "finance_agent" | "learning_agent" | "email_agent"
   | "calendar_agent" | "memory_agent" | "research_agent" | "shopping_agent";
 
-export type ExecutionStatus = "completed" | "handoff_prepared" | "clarification_needed";
+export type ExecutionStatus =
+  | "completed" | "handoff_prepared" | "clarification_needed"
+  // Module 2: specialist execution
+  | "awaiting_confirmation" | "executed" | "partially_executed" | "execution_failed" | "execution_cancelled"
+  | "execution_pending";
+
+export type ExecutionState =
+  | "PENDING" | "PLANNING" | "AWAITING_CONFIRMATION" | "AUTHORIZED" | "RUNNING" | "PARTIALLY_COMPLETED"
+  | "COMPLETED" | "FAILED" | "CANCELLED" | "EXPIRED";
+export type StepState = "PENDING" | "RUNNING" | "SUCCEEDED" | "FAILED" | "SKIPPED";
+
+export interface ExecutionStep {
+  step_id: string;
+  agent: Intent;
+  action: string;
+  description: string;
+  status: StepState;
+  requires_confirmation: boolean;
+  depends_on: string[];
+  input: Record<string, unknown>;
+  summary: string | null;
+  error_code: string | null;
+  error_message: string | null;
+}
+
+/** Mirrors backend ExecutionOut. Status always comes from the persisted server record. */
+export interface Execution {
+  id: string;
+  conversation_id: string;
+  user_message_id: string;
+  intent: string;
+  status: ExecutionState;
+  requires_confirmation: boolean;
+  plan_hash: string | null;
+  confirmation_expires_at: string | null;
+  steps: ExecutionStep[];
+  error_code: string | null;
+  error_message: string | null;
+  created_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+}
 
 export interface ExtractedEntity {
   name: string;
@@ -123,6 +164,7 @@ export interface ChatResponse {
   clarification_question: string | null;
   extracted_entities: ExtractedEntity[];
   execution_status: ExecutionStatus;
+  execution?: Execution | null;
   created_at: string;
 }
 

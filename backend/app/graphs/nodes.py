@@ -92,6 +92,8 @@ class AssistantNodes:
         metadata = {**intent.model_dump(mode="json", exclude={"primary_intent", "intent_reason", "target_agents"}),
                     "execution_status": state["execution_status"], "handoff": state.get("handoff", []),
                     "latency_ms": int((time.monotonic() - state["started_at"]) * 1000)}
+        if state.get("execution_summary"):  # Module 2: lets history and idempotent replays show the execution
+            metadata["execution"] = state["execution_summary"]
         saved = await self._messages.create_assistant_message(
             user_id, conversation_id, user_message_id, state["response"], intent.primary_intent.value,
             intent.intent_reason, [a.value for a in intent.target_agents], metadata)

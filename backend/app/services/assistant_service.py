@@ -168,7 +168,8 @@ class AssistantService:
             target_agents=intent.target_agents, intent_reason=intent.intent_reason, confidence=intent.confidence,
             requires_action=intent.requires_action, requires_clarification=intent.requires_clarification,
             clarification_question=intent.clarification_question, extracted_entities=intent.extracted_entities,
-            execution_status=state["execution_status"], created_at=state["assistant_created_at"])
+            execution_status=state["execution_status"], execution=state.get("execution_summary"),
+            created_at=state["assistant_created_at"])
 
     @staticmethod
     def _response_from_message(reply: Message, user_message_id: ObjectId) -> ChatResponse:
@@ -181,4 +182,5 @@ class AssistantService:
             requires_clarification=meta.get("requires_clarification", False),
             clarification_question=meta.get("clarification_question"),
             extracted_entities=meta.get("extracted_entities", []),
-            execution_status=meta.get("execution_status", "completed"), created_at=reply.created_at)
+            execution_status=meta.get("execution_status", "completed"), execution=meta.get("execution"),
+            created_at=reply.created_at)

@@ -10,6 +10,7 @@ from typing import Any
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 
 from app.core.errors import InvalidLLMOutputError, LLMProviderError, LLMTimeoutError
+from app.schemas.execution import PlanDraft
 from app.schemas.intent import INTENT_TO_AGENT, ExtractedEntity, Intent, IntentResult
 
 
@@ -72,8 +73,14 @@ class ScriptedLLM:
         self.invalid_structured_calls = 0  # raise InvalidLLMOutputError for the next N structured calls
         self.title = "Understanding Test Topics"
         self.classifier = keyword_classifier
+        self.plan_draft: PlanDraft | None = None  # Module 2: what the planner LLM "proposes" (tests set this)
 
     async def structured(self, schema, messages):
+        if schema is PlanDraft:  # recorded separately so intent-prompt assertions are unaffected
+            self.calls.append({"kind": "plan", "messages": messages})
+            if self.fail_structured:
+                raise self.fail_structured
+            return self.plan_draft or PlanDraft(steps=[])
         self.calls.append({"kind": "structured", "messages": messages})
         if self.fail_structured:
             raise self.fail_structured

@@ -48,6 +48,20 @@ class Settings(BaseSettings):
     rate_limit_login_per_minute: int = 10
     rate_limit_register_per_minute: int = 5
 
+    # --- Module 2: specialist execution ---
+    execution_enabled: bool = True
+    disabled_agents: str = ""  # comma-separated Intent names, e.g. "EMAIL,SHOPPING"
+    execution_confirmation_ttl_seconds: int = Field(default=900, ge=30)
+    execution_max_steps: int = Field(default=8, ge=1, le=20)
+    tool_default_timeout_seconds: float = Field(default=15.0, gt=0)
+    tool_max_retries: int = Field(default=2, ge=0, le=5)
+    tool_retry_backoff_seconds: float = Field(default=0.5, ge=0)
+    rate_limit_execution_per_minute: int = 30
+
+    @property
+    def disabled_agent_set(self) -> set[str]:
+        return {a.strip().upper() for a in self.disabled_agents.split(",") if a.strip()}
+
     @property
     def cors_origins(self) -> list[str]:
         return [o.strip() for o in self.frontend_origin.split(",") if o.strip()]
@@ -56,6 +70,14 @@ class Settings(BaseSettings):
     def llm_configured(self) -> bool:
         key = self.openai_api_key if self.llm_provider == "openai" else self.google_api_key
         return bool(key and key.get_secret_value().strip())
+
+    @model_validator(mode="after")
+    def _known_agents(self) -> "Settings":
+        from app.schemas.intent import Intent  # local import keeps config free of schema imports at load time
+        unknown = self.disabled_agent_set - {i.value for i in Intent}
+        if unknown:
+            raise ValueError(f"DISABLED_AGENTS contains unknown agents: {sorted(unknown)}")
+        return self
 
     @model_validator(mode="after")
     def _production_guards(self) -> "Settings":

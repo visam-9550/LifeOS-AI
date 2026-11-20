@@ -3,9 +3,11 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.schemas.execution import ExecutionOut
 from app.schemas.intent import AgentName, ExtractedEntity, Intent
 
-ExecutionStatus = Literal["completed", "handoff_prepared", "clarification_needed"]
+ExecutionStatus = Literal["completed", "handoff_prepared", "clarification_needed", "awaiting_confirmation", "executed",
+                          "partially_executed", "execution_failed", "execution_cancelled", "execution_pending"]
 
 
 class ChatRequest(BaseModel):
@@ -51,6 +53,7 @@ class ChatResponse(BaseModel):
     clarification_question: str | None = None
     extracted_entities: list[ExtractedEntity] = []
     execution_status: ExecutionStatus
+    execution: ExecutionOut | None = None  # Module 2: present when a specialist execution was planned
     created_at: datetime
 
 

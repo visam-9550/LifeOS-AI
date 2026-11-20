@@ -17,7 +17,8 @@ STRONG_PASSWORD = "Str0ng!Passw0rd"
 
 
 def make_settings(**overrides) -> Settings:
-    base = dict(secret_key="test-secret-key-that-is-at-least-32-characters", app_env="test", rate_limit_enabled=False)
+    base = dict(secret_key="test-secret-key-that-is-at-least-32-characters", app_env="test", rate_limit_enabled=False,
+                tool_retry_backoff_seconds=0.0)
     return Settings(_env_file=None, **{**base, **overrides})
 
 
@@ -108,3 +109,10 @@ async def authed(client):
     response = await register(client)
     assert response.status_code == 201, response.text
     return client
+
+
+@pytest.fixture
+def tools_env(app):
+    """Registers the TEST-ONLY tools into the app's tool registry (production registers none in Phase 1)."""
+    from tests.fakes.fake_tools import install_test_tools
+    return install_test_tools(app.state.container.tools)

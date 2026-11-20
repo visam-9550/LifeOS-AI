@@ -24,6 +24,12 @@ export const STATUS_LABELS: Record<ExecutionStatus, string> = {
   completed: "Answered directly",
   handoff_prepared: "Agent handoff prepared",
   clarification_needed: "Clarification needed",
+  awaiting_confirmation: "Waiting for your confirmation",
+  executed: "Completed",
+  partially_executed: "Partially completed",
+  execution_failed: "Could not complete",
+  execution_cancelled: "Cancelled",
+  execution_pending: "In progress",
 };
 
 export function statusLabel(status: ExecutionStatus | undefined): string | null {

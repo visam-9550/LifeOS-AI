@@ -41,6 +41,17 @@ class MessageRepository:
         doc["_id"] = result.inserted_id
         return Message.model_validate(doc)
 
+    async def create_execution_message(self, user_id: ObjectId, conversation_id: ObjectId, content: str,
+                                       metadata: dict[str, Any]) -> Message:
+        """Assistant note about an execution outcome that happens outside a chat turn (confirm / cancel).
+        Deliberately has no `reply_to`, so it never interferes with idempotent replay of the original request."""
+        doc = {"conversation_id": conversation_id, "user_id": user_id, "role": "assistant", "content": content,
+               "intent": None, "intent_reason": None, "target_agents": [], "metadata": metadata,
+               "created_at": utcnow(), "status": "completed"}
+        result = await self._col.insert_one(doc)
+        doc["_id"] = result.inserted_id
+        return Message.model_validate(doc)
+
     async def get_by_client_request_id(self, user_id: ObjectId, conversation_id: ObjectId, client_request_id: str) -> Message | None:
         if not client_request_id:
             return None

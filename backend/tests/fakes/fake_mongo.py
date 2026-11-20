@@ -12,7 +12,10 @@ from bson import ObjectId
 from pymongo.errors import ConnectionFailure, DuplicateKeyError
 
 # collection name -> unique key tuples (partial: skipped when a field is absent/None)
-UNIQUE = {"users": [("email",)], "sessions": [("token_hash",)], "messages": [("conversation_id", "client_request_id")]}
+UNIQUE = {"users": [("email",)], "sessions": [("token_hash",)], "messages": [("conversation_id", "client_request_id")],
+          "execution_plans": [("user_id", "user_message_id")], "executions": [("user_id", "user_message_id")],
+          "tool_execution_logs": [("user_id", "execution_id", "step_id")],
+          "pending_confirmations": [("user_id", "execution_id")]}
 
 
 def _get(doc: dict, path: str) -> Any:
@@ -124,7 +127,8 @@ class FakeDatabase:
 
     def __init__(self):
         self.fail = False  # flip to simulate a MongoDB outage
-        for name in ("users", "conversations", "messages", "sessions", "execution_failures"):
+        for name in ("users", "conversations", "messages", "sessions", "execution_failures", "execution_plans",
+                     "executions", "tool_execution_logs", "pending_confirmations"):
             setattr(self, name, FakeCollection(name, self))
 
     async def ping(self):

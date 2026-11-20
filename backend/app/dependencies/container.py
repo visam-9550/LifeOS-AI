@@ -1,24 +1,37 @@
 """Composition root: builds every repository/service once and exposes them via FastAPI dependencies."""
 from dataclasses import dataclass
 
+from app.agents.registry import AgentRegistry
 from app.agents.supervisor.intent_classifier import IntentClassifier
 from app.agents.supervisor.response_generator import ResponseGenerator
 from app.core.config import Settings
 from app.core.database import Database
 from app.graphs.assistant_graph import build_assistant_graph
+from app.graphs.execution_nodes import ExecutionNodes
 from app.graphs.nodes import AssistantNodes
 from app.middleware.rate_limit import RateLimiter
+from app.repositories.confirmation_repository import ConfirmationRepository
 from app.repositories.conversation_repository import ConversationRepository
+from app.repositories.execution_repository import ExecutionRepository
 from app.repositories.message_repository import MessageRepository
 from app.repositories.session_repository import SessionRepository
+from app.repositories.tool_log_repository import ToolLogRepository
 from app.repositories.user_repository import UserRepository
 from app.services.assistant_service import AssistantService
 from app.services.auth_service import AuthService
 from app.services.context_service import ContextService
 from app.services.conversation_service import ConversationService
+from app.services.execution_service import ExecutionService
 from app.services.llm_service import LLMProvider, build_llm_service
+from app.services.permission_service import PermissionService
+from app.services.planning_service import PlanningService
 from app.services.title_service import TitleService
+from app.schemas.intent import Intent
 from app.services.user_service import UserService
+from app.tools import register_default_tools
+from app.tools.executor import ToolExecutor
+from app.tools.providers import NoProvidersConnected, ProviderStatus
+from app.tools.registry import ToolDefaults, ToolRegistry
 
 
 @dataclass
@@ -34,9 +47,15 @@ class Container:
     conversation_service: ConversationService
     assistant_service: AssistantService
     title_service: TitleService
+    # Module 2
+    tools: ToolRegistry
+    agents: AgentRegistry
+    execution_service: ExecutionService
 
 
-def build_container(settings: Settings, db: Database, llm: LLMProvider | None = None) -> Container:
+
+def build_container(settings: Settings, db: Database, llm: LLMProvider | None = None,
+                    providers: ProviderStatus | None = None) -> Container:
     llm = llm or build_llm_service(settings)
     users, sessions = UserRepository(db), SessionRepository(db)
     conversations, messages = ConversationRepository(db), MessageRepository(db)
@@ -45,10 +64,31 @@ def build_container(settings: Settings, db: Database, llm: LLMProvider | None = 
     titles = TitleService(llm, conversations)
     nodes = AssistantNodes(users=users, context=context, classifier=classifier, responder=ResponseGenerator(llm),
                            messages=messages, conversations=conversations)
+
+    # --- Module 2: registries, permission/planning/execution services, execution graph nodes ---
+    tools = ToolRegistry()
+    register_default_tools(tools)
+    agents = AgentRegistry(settings, tools)
+    providers = providers or NoProvidersConnected()
+    executions_repo, confirmations = ExecutionRepository(db), ConfirmationRepository(db)
+    planning = PlanningService(settings, llm, tools, agents)
+    permissions = PermissionService(tools=tools, agents=agents, users=users, confirmations=confirmations,
+                                    providers=providers)
+    executor = ToolExecutor(tools, ToolLogRepository(db), providers, ToolDefaults.from_settings(settings))
+    execution_service = ExecutionService(settings=settings, executions=executions_repo, confirmations=confirmations,
+                                         messages=messages, conversations=conversations, tools=tools, agents=agents,
+                                         permissions=permissions, executor=executor, planning=planning)
+    execution_nodes = ExecutionNodes(planning=planning, executions=execution_service)
+
+    def is_executable(intent) -> bool:
+        return bool(agents.executable_intents([i for i in intent.intents if i is not Intent.GENERAL]))
+
+    graph = build_assistant_graph(nodes, execution_nodes, is_executable)
     assistant = AssistantService(settings=settings, conversations=conversations, messages=messages, context=context,
-                                 classifier=classifier, graph=build_assistant_graph(nodes), titles=titles)
+                                 classifier=classifier, graph=graph, titles=titles)
     return Container(settings=settings, db=db, llm=llm, rate_limiter=RateLimiter(settings.rate_limit_enabled),
                      users=users, sessions=sessions, auth_service=AuthService(settings, users, sessions),
                      user_service=UserService(users),
                      conversation_service=ConversationService(conversations, messages),
-                     assistant_service=assistant, title_service=titles)
+                     assistant_service=assistant, title_service=titles, tools=tools, agents=agents,
+                     execution_service=execution_service)
