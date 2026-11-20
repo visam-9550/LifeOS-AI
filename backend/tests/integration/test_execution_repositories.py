@@ -123,3 +123,19 @@ async def test_real_execution_indexes_exist(db):
     assert {"uniq_execution_per_message", "user_created"} <= names["executions"]
     assert {"uniq_step_claim", "ttl_tool_logs"} <= names["tool_execution_logs"]
     assert {"uniq_confirmation_per_execution", "ttl_confirmations"} <= names["pending_confirmations"]
+
+
+@pytest.mark.skipif(not REAL_DB, reason="index inspection requires a real MongoDB (set TEST_MONGODB_URL)")
+async def test_real_domain_indexes_exist_and_enforce_uniqueness(db):
+    names = {coll: set(await getattr(db, coll).index_information()) for coll in
+             ("tasks", "reminders", "financial_transactions", "budgets", "learning_goals", "learning_progress", "memories")}
+    assert "user_status_due" in names["tasks"] and {"user_status_next", "due_scan"} <= names["reminders"]
+    assert {"user_deleted_date", "user_category_date"} <= names["financial_transactions"] and "uniq_budget" in names["budgets"]
+    assert "user_goal_created" in names["learning_progress"] and {"user_deleted_category", "ttl_purge"} <= names["memories"]
+    from decimal import Decimal
+    from app.repositories.finance_repository import BudgetRepository
+    repo, user = BudgetRepository(db), ObjectId()
+    fields = {"category": "food", "currency": "INR", "period": "monthly", "amount": Decimal("100.00")}
+    assert await repo.create(user, fields) is not None and await repo.create(user, fields) is None  # unique budget per period
+    stored = await db.budgets.find_one({"user_id": user})
+    assert str(stored["amount"]) == "100.00"  # round-trips as Decimal128 on a real server

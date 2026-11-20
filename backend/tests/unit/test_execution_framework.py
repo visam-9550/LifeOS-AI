@@ -318,3 +318,23 @@ async def test_faulty_describe_and_render_hooks_never_break_planning_or_a_succes
     assert plan.steps[0].description == "Create a task"  # fell back to the tool's plain description
     outcome = await env.executor.run(env.ctx(), plan.steps[0])
     assert outcome.ok and outcome.summary == "Done." and env.store.calls["create_task"] == 1
+
+
+def test_screen_hook_refuses_input_during_planning_and_revalidation(db):
+    from dataclasses import replace
+    from app.core.errors import SensitiveDataError
+    env = Env(db)
+    spec = env.tools.get("create_task")
+
+    def refuse(i):
+        if "secret" in i.title:
+            raise SensitiveDataError()
+    env.tools.register(replace(spec, name="screened_task", action="SCREENED_TASK", screen=refuse))
+    assert env.plan(step("s1", "PLANNER", "SCREENED_TASK", title="fine")).steps[0].input["title"] == "fine"
+    with pytest.raises(SensitiveDataError):  # refused before any plan exists, so nothing can be persisted
+        env.plan(step("s1", "PLANNER", "SCREENED_TASK", title="my secret"))
+    good = env.plan(step("s1", "PLANNER", "SCREENED_TASK", title="fine"))
+    forged = good.model_copy(deep=True)
+    forged.steps[0].input = {"title": "my secret", "due_date": None}
+    with pytest.raises(SensitiveDataError):  # a stored plan is screened again before confirmation/execution
+        env.planning.revalidate(forged)

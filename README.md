@@ -35,7 +35,7 @@ Without an LLM key the app still runs; chat returns a clear `llm_not_configured`
 
 ## Tests and evaluation
 ```powershell
-cd backend ; pytest                         # 104 tests (in-memory Mongo fake + scripted LLM)
+cd backend ; pytest                         # full suite (in-memory Mongo fake + scripted LLM; see docs/module2-phase2.md for counts)
 $env:TEST_MONGODB_URL="mongodb://localhost:27017" ; pytest   # same suite on a REAL MongoDB (+ index checks)
 python -m evals.run_intent_eval             # REAL provider on evals/intent_dataset.json (59 cases) -> accuracy, macro P/R/F1, multi-intent EM, clarification acc., latency
 cd frontend ; npm test ; npm run test:e2e ; npm run typecheck ; npm run lint

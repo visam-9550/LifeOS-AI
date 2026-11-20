@@ -74,6 +74,8 @@ class ScriptedLLM:
         self.title = "Understanding Test Topics"
         self.classifier = keyword_classifier
         self.plan_draft: PlanDraft | None = None  # Module 2: what the planner LLM "proposes" (tests set this)
+        # Module 2: content the LLM "generates" for a given output schema (an Exception instance is raised instead).
+        self.generated: dict[type, Any] = {}
 
     async def structured(self, schema, messages):
         if schema is PlanDraft:  # recorded separately so intent-prompt assertions are unaffected
@@ -81,6 +83,12 @@ class ScriptedLLM:
             if self.fail_structured:
                 raise self.fail_structured
             return self.plan_draft or PlanDraft(steps=[])
+        if schema in self.generated:
+            self.calls.append({"kind": "generate", "messages": messages})
+            result = self.generated[schema]
+            if isinstance(result, Exception):
+                raise result
+            return result
         self.calls.append({"kind": "structured", "messages": messages})
         if self.fail_structured:
             raise self.fail_structured

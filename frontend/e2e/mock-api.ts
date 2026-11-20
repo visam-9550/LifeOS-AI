@@ -8,7 +8,7 @@ export const USER = {
   email: "ada@example.com",
   is_active: true,
   is_verified: false,
-  preferences: { theme: "light", show_confidence: false, expand_analysis: false },
+  preferences: { theme: "light", show_confidence: false, expand_analysis: false, timezone: "UTC" },
 };
 
 export interface MockState {

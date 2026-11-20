@@ -6,6 +6,8 @@ export interface UserPreferences {
   theme: Theme;
   show_confidence: boolean;
   expand_analysis: boolean;
+  /** IANA zone (e.g. "Asia/Kolkata") used to interpret dates and times in tasks, reminders and reports. */
+  timezone: string;
 }
 
 export interface User {
