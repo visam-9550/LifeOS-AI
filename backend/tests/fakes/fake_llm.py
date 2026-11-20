@@ -87,9 +87,10 @@ class ScriptedLLM:
         if self.fail_complete:
             raise self.fail_complete
         text = " ".join(str(m.content) for m in messages)
-        if "conversation title" in text:
+        # Keyed on the current prompt wording in app/prompts/system_prompt.py (TITLE_PROMPT / SUMMARY_PROMPT).
+        if "concise title" in text:
             return self.title
-        if "Summarize the earlier part" in text:
+        if "Summarize the conversation so another assistant" in text:
             return "Summary: the user is learning Python."
         return "Could you share a few more details?"
 
