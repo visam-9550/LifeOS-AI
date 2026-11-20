@@ -56,7 +56,15 @@ class ToolSpec:
         return bool(self.confirm_if and self.confirm_if(validated_input))
 
     def describe_step(self, validated_input: BaseModel) -> str:
-        return self.describe(validated_input) if self.describe else self.description
+        """User-facing text for the confirmation card. Purely cosmetic, so a faulty hook falls back to the plain description."""
+        try:
+            return self.describe(validated_input) if self.describe else self.description
+        except Exception:
+            return self.description
 
     def render_result(self, output: BaseModel) -> str:
-        return self.render(output) if self.render else "Done."
+        """Runs after the side effect succeeded, so it must never turn a success into a crash."""
+        try:
+            return self.render(output) if self.render else "Done."
+        except Exception:
+            return "Done."

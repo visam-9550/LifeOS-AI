@@ -305,3 +305,16 @@ def test_execution_step_model_is_strict_about_categories():
     with pytest.raises(ValueError):
         ExecutionStep(step_id="s", agent=P, action="A", tool_name="t", input={}, category="Z")  # type: ignore[arg-type]
     assert ExecutionPlan.model_fields["status"].annotation is not None
+
+
+async def test_faulty_describe_and_render_hooks_never_break_planning_or_a_successful_step(db):
+    from dataclasses import replace
+    env = Env(db)
+    spec = env.tools.get("create_task")
+    broken = replace(spec, name="broken_task", action="BROKEN_TASK",
+                     describe=lambda i: 1 / 0, render=lambda o: 1 / 0)
+    env.tools.register(broken)
+    plan = env.plan(step("s1", "PLANNER", "BROKEN_TASK", title="still works"))
+    assert plan.steps[0].description == "Create a task"  # fell back to the tool's plain description
+    outcome = await env.executor.run(env.ctx(), plan.steps[0])
+    assert outcome.ok and outcome.summary == "Done." and env.store.calls["create_task"] == 1

@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.v1 import assistant, auth, conversations, executions, planner, users
+from app.api.v1 import assistant, auth, conversations, executions, finance, planner, users
 from app.core.config import Settings, get_settings
 from app.core.database import Database, create_database
 from app.core.errors import error_body, register_exception_handlers
@@ -64,7 +64,7 @@ def create_app(settings: Settings | None = None, *, db: Database | None = None, 
     app.add_middleware(RequestSizeLimitMiddleware, max_bytes=settings.max_request_bytes)
     app.add_middleware(RequestContextMiddleware)
 
-    for module in (auth, users, conversations, assistant, executions, planner):
+    for module in (auth, users, conversations, assistant, executions, planner, finance):
         app.include_router(module.router, prefix="/api/v1")
 
     @app.get("/health", tags=["health"])

@@ -1,0 +1,196 @@
+"""Finance business logic. Exact Decimal arithmetic; currencies are kept separate and never converted."""
+from collections import defaultdict
+from datetime import date, timedelta
+from decimal import Decimal
+from typing import Any
+
+from bson import ObjectId
+
+from app.core.errors import RecordNotFoundError, ToolValidationError
+from app.models.finance import Budget, SavingsGoal, Transaction
+from app.repositories.finance_repository import BudgetRepository, SavingsGoalRepository, TransactionRepository
+from app.schemas import finance as f
+from app.services.refs import choose_one, is_object_id
+from app.utils.recurrence import get_zone
+from app.utils.time import utcnow
+
+# Small, deterministic alias table so "grocery" and "groceries" land in one category. Everything else is kept as written.
+CATEGORY_ALIASES = {"grocery": "groceries", "restaurant": "dining", "restaurants": "dining", "eating out": "dining",
+                    "petrol": "fuel", "gas": "fuel", "diesel": "fuel"}
+OVERALL = "overall"
+
+
+def normalize_category(value: str) -> str:
+    key = " ".join(value.lower().split())
+    return CATEGORY_ALIASES.get(key, key)
+
+
+def local_today(tz: str) -> date:
+    return utcnow().astimezone(get_zone(tz)).date()
+
+
+def period_bounds(period: str, today: date) -> tuple[date, date]:
+    """Inclusive local-date range of the period containing `today`."""
+    if period == "daily":
+        return today, today
+    if period == "weekly":
+        start = today - timedelta(days=today.weekday())
+        return start, start + timedelta(days=6)
+    first = today.replace(day=1)
+    next_month = (first + timedelta(days=32)).replace(day=1)
+    return first, next_month - timedelta(days=1)
+
+
+def previous_bounds(period: str, start: date) -> tuple[date, date]:
+    return period_bounds(period, start - timedelta(days=1))
+
+
+def _date_of(value: str | None, tz: str) -> str:
+    """Local calendar date as ISO. Only the date part of a given value is used."""
+    return value.strip()[:10] if value else local_today(tz).isoformat()
+
+
+class FinanceService:
+    def __init__(self, transactions: TransactionRepository, budgets: BudgetRepository,
+                 goals: SavingsGoalRepository) -> None:
+        self._tx = transactions
+        self._budgets = budgets
+        self._goals = goals
+
+    # ------------------------------------------------------------------ transactions
+    async def record(self, user_id: ObjectId, tz: str, kind: str, data: f.TransactionIn) -> Transaction:
+        """Persist exactly what the user stated. Nothing is inferred, estimated or converted."""
+        return await self._tx.create(user_id, {
+            "type": kind, "amount": data.amount, "currency": data.currency, "category": normalize_category(data.category),
+            "description": " ".join(data.description.split()) if data.description else None,
+            "occurred_on": _date_of(data.date, tz)})
+
+    async def update_transaction(self, user_id: ObjectId, tz: str, ref: str, patch: f.TransactionPatch) -> Transaction:
+        return await self.update_transaction_by_id(user_id, tz, (await self._resolve(user_id, ref)).id, patch)
+
+    async def update_transaction_by_id(self, user_id: ObjectId, tz: str, tx_id: ObjectId, patch: f.TransactionPatch) -> Transaction:
+        current = await self._tx.get(user_id, tx_id)
+        if current is None:
+            raise RecordNotFoundError("I couldn't find that transaction.")
+        changes: dict[str, Any] = {}
+        if patch.amount is not None:
+            changes["amount"] = patch.amount
+        if patch.currency is not None and patch.currency != current.currency:
+            if patch.amount is None:  # changing only the currency would silently re-label money, not convert it
+                raise ToolValidationError("To change the currency, also give the amount in the new currency. I never convert currencies.")
+            changes["currency"] = patch.currency
+        if patch.category is not None:
+            changes["category"] = normalize_category(patch.category)
+        if patch.description is not None:
+            changes["description"] = " ".join(patch.description.split())
+        if patch.date is not None:
+            changes["occurred_on"] = _date_of(patch.date, tz)
+        updated = await self._tx.update(user_id, current, changes)
+        if updated is None:
+            raise RecordNotFoundError("I couldn't find that transaction.")
+        return updated
+
+    async def delete_transaction(self, user_id: ObjectId, ref: str) -> Transaction:
+        tx = await self._resolve(user_id, ref)
+        await self._tx.soft_delete(user_id, tx.id)
+        return tx
+
+    async def delete_transaction_by_id(self, user_id: ObjectId, tx_id: ObjectId) -> bool:
+        return await self._tx.soft_delete(user_id, tx_id)
+
+    async def get_transaction(self, user_id: ObjectId, tx_id: ObjectId) -> Transaction | None:
+        return await self._tx.get(user_id, tx_id)
+
+    async def list_transactions(self, user_id: ObjectId, data: f.TransactionListIn) -> tuple[list[Transaction], int, list[f.CurrencyTotals]]:
+        kwargs = dict(type=data.type, category=normalize_category(data.category) if data.category else None,
+                      start=data.from_date[:10] if data.from_date else None, end=data.to_date[:10] if data.to_date else None)
+        everything = await self._tx.all_in_range(user_id, **kwargs)
+        totals: dict[str, list[Decimal]] = defaultdict(lambda: [Decimal(0), Decimal(0)])
+        for t in everything:
+            totals[t.currency][0 if t.type == "income" else 1] += t.amount
+        return (everything[:data.limit], len(everything),
+                [f.CurrencyTotals(currency=c, income=v[0], expense=v[1]) for c, v in sorted(totals.items())])
+
+    # ------------------------------------------------------------------ budgets
+    async def create_budget(self, user_id: ObjectId, data: f.BudgetIn) -> Budget:
+        created = await self._budgets.create(user_id, {"category": normalize_category(data.category) if data.category != OVERALL else OVERALL,
+                                                       "currency": data.currency, "period": data.period, "amount": data.amount})
+        if created is None:
+            raise ToolValidationError(f"A {data.period} {data.currency} budget for '{data.category}' already exists. Update it instead.")
+        return created
+
+    async def update_budget(self, user_id: ObjectId, data: f.BudgetUpdateIn) -> Budget:
+        found = await self._budgets.find(user_id, category=normalize_category(data.category), period=data.period, currency=data.currency)
+        budget = choose_one(found, data.category, "budget", lambda b: f"{b.category} ({b.currency})")
+        updated = await self._budgets.set_amount(user_id, budget.id, data.amount)
+        assert updated is not None
+        return updated
+
+    async def budget_status(self, user_id: ObjectId, tz: str, data: f.BudgetStatusIn) -> list[f.BudgetStatusItem]:
+        budgets = await self._budgets.find(user_id, category=normalize_category(data.category) if data.category else None,
+                                           period=data.period)
+        start, end = period_bounds("weekly" if data.period == "weekly" else "monthly", local_today(tz))
+        out = []
+        for b in budgets:
+            spent_rows = await self._tx.all_in_range(user_id, type="expense", category=None if b.category == OVERALL else b.category,
+                                                     start=start.isoformat(), end=end.isoformat(), currency=b.currency)
+            spent = sum((t.amount for t in spent_rows), Decimal(0))
+            out.append(f.BudgetStatusItem(
+                budget=f.BudgetItem.from_model(b), spent=spent, remaining=b.amount - spent,
+                percent_used=int(spent / b.amount * 100), over_budget=spent > b.amount,
+                period_start=start.isoformat(), period_end=end.isoformat()))
+        return out
+
+    async def list_budgets(self, user_id: ObjectId) -> list[Budget]:
+        return await self._budgets.find(user_id, category=None, period=None)
+
+    # ------------------------------------------------------------------ reports
+    async def report(self, user_id: ObjectId, tz: str, data: f.ReportIn) -> f.ReportOut:
+        today = local_today(tz)
+        start, end = period_bounds(data.period, today)
+        pstart, pend = previous_bounds(data.period, start)
+        category = normalize_category(data.category) if data.category else None
+        rows = await self._tx.all_in_range(user_id, category=category, start=start.isoformat(), end=end.isoformat(),
+                                           currency=data.currency)
+        before = await self._tx.all_in_range(user_id, type="expense", category=category, start=pstart.isoformat(),
+                                             end=pend.isoformat(), currency=data.currency)
+        prev: dict[str, Decimal] = defaultdict(Decimal)
+        for t in before:
+            prev[t.currency] += t.amount
+        per: dict[str, dict[str, Any]] = defaultdict(lambda: {"income": Decimal(0), "expense": Decimal(0), "cats": defaultdict(Decimal)})
+        for t in rows:
+            bucket = per[t.currency]
+            bucket["income" if t.type == "income" else "expense"] += t.amount
+            if t.type == "expense":
+                bucket["cats"][t.category] += t.amount
+        reports = []
+        for currency in sorted(set(per) | set(prev)):
+            b = per.get(currency) or {"income": Decimal(0), "expense": Decimal(0), "cats": {}}
+            spent, earlier = b["expense"], prev.get(currency, Decimal(0))
+            shares = [f.CategoryShare(category=c, amount=a, percent=int(a / spent * 100) if spent else 0)
+                      for c, a in sorted(b["cats"].items(), key=lambda kv: (-kv[1], kv[0]))]
+            reports.append(f.CurrencyReport(
+                currency=currency, income=b["income"], expense=spent, net=b["income"] - spent, by_category=shares,
+                previous_expense=earlier,
+                change_percent=int((spent - earlier) / earlier * 100) if earlier else None))
+        return f.ReportOut(period=data.period, start=start.isoformat(), end=end.isoformat(), currencies=reports)
+
+    # ------------------------------------------------------------------ savings goals
+    async def create_savings_goal(self, user_id: ObjectId, data: f.SavingsGoalIn) -> SavingsGoal:
+        return await self._goals.create(user_id, {
+            "name": data.name, "currency": data.currency, "target_amount": data.target_amount,
+            "saved_amount": data.saved_amount, "target_date": data.target_date[:10] if data.target_date else None})
+
+    async def list_savings_goals(self, user_id: ObjectId) -> list[SavingsGoal]:
+        return await self._goals.all_for_user(user_id)
+
+    # ------------------------------------------------------------------ internals
+    async def _resolve(self, user_id: ObjectId, ref: str) -> Transaction:
+        if is_object_id(ref):
+            found = await self._tx.get(user_id, ObjectId(ref.strip()))
+            return choose_one([found] if found else [], ref, "transaction", self._label)
+        return choose_one(await self._tx.find_by_text(user_id, ref), ref, "transaction", self._label)
+
+    @staticmethod
+    def _label(t: Transaction) -> str:
+        return t.description or f"{t.category} {t.amount} {t.currency} on {t.occurred_on}"

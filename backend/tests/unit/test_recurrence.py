@@ -101,14 +101,18 @@ class _Amount(BaseModel):
     amount: Money
 
 
-def test_money_is_exact_and_refuses_floats_and_excess_precision():
+def test_money_is_exact_and_rejects_excess_precision_and_bad_values():
     assert _Amount(amount="19.99").amount == Decimal("19.99")
     assert _Amount(amount=Decimal("0.10")).amount + _Amount(amount=Decimal("0.20")).amount == Decimal("0.30")
-    for bad in (0, -1, "1.234", "abc"):
+    for bad in (0, -1, "1.234", "abc", float("nan"), float("inf"), 0.123):
         with pytest.raises(ValidationError):
             _Amount(amount=bad)
-    with pytest.raises(ValidationError):
-        _Amount(amount=0.1)  # a float: binary rounding error is never allowed in
+
+
+def test_json_numbers_use_their_shortest_decimal_text_not_the_binary_expansion():
+    assert _Amount(amount=0.1).amount == Decimal("0.1")  # not 0.1000000000000000055511151231257827...
+    assert _Amount(amount=500.5).amount == Decimal("500.5")
+    assert _Amount(amount=0.1).amount + _Amount(amount=0.2).amount == Decimal("0.3")
 
 
 def test_decimal128_round_trip_is_lossless():
