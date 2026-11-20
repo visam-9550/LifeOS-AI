@@ -22,6 +22,11 @@ class ToolRegistry:
         self._by_name[spec.name] = spec
         self._by_action[(spec.agent, action)] = spec
 
+    def clear(self) -> None:
+        """Remove every tool. Intended for tests that need an isolated tool set; never called by application code."""
+        self._by_name.clear()
+        self._by_action.clear()
+
     def get(self, name: str) -> ToolSpec:
         spec = self._by_name.get(name)
         if spec is None:

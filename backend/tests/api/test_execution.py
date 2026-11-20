@@ -28,7 +28,8 @@ async def get_execution(client, execution_id):
 
 
 # ---------------------------------------------------------------- Module 1 behaviour is preserved without tools
-async def test_specialist_without_registered_tools_still_uses_module1_handoff(authed, llm):
+async def test_specialist_without_registered_tools_still_uses_module1_handoff(authed, llm, app):
+    app.state.container.tools.clear()  # no tools => no executable agent
     llm.classifier = lambda m, h: make_intent([P], "plan", action=True)
     r = await chat(authed, "Remind me to review my budget.")
     assert r.status_code == 200

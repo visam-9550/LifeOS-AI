@@ -27,6 +27,15 @@ class Database:
         self.executions = db["executions"]
         self.tool_execution_logs = db["tool_execution_logs"]
         self.pending_confirmations = db["pending_confirmations"]
+        # Module 2 domain data (all user-scoped)
+        self.tasks = db["tasks"]
+        self.reminders = db["reminders"]
+        self.financial_transactions = db["financial_transactions"]
+        self.budgets = db["budgets"]
+        self.savings_goals = db["savings_goals"]
+        self.learning_goals = db["learning_goals"]
+        self.learning_progress = db["learning_progress"]
+        self.memories = db["memories"]
 
     async def ping(self) -> None:
         await self._db.command("ping")
@@ -64,6 +73,28 @@ class Database:
                                                       name="uniq_confirmation_per_execution")
         await self.pending_confirmations.create_index("expires_at", expireAfterSeconds=CONFIRMATION_RETENTION_SECONDS,
                                                       name="ttl_confirmations")
+
+        await self._ensure_domain_indexes()
+
+    async def _ensure_domain_indexes(self) -> None:
+        u, asc, desc = "user_id", ASCENDING, DESCENDING
+        await self.tasks.create_index([(u, asc), ("status", asc), ("due_at", asc)], name="user_status_due")
+        await self.tasks.create_index([(u, asc), ("created_at", desc)], name="user_created")
+        await self.reminders.create_index([(u, asc), ("status", asc), ("next_run_at", asc)], name="user_status_next")
+        # Cross-user scan used by the Phase 6 scheduler to find due reminders.
+        await self.reminders.create_index([("status", asc), ("next_run_at", asc)], name="due_scan")
+        await self.financial_transactions.create_index([(u, asc), ("deleted_at", asc), ("occurred_on", desc)],
+                                                       name="user_deleted_date")
+        await self.financial_transactions.create_index([(u, asc), ("category", asc), ("occurred_on", desc)],
+                                                       name="user_category_date")
+        await self.budgets.create_index([(u, asc), ("category", asc), ("currency", asc), ("period", asc)], unique=True,
+                                        name="uniq_budget")
+        await self.savings_goals.create_index([(u, asc), ("created_at", desc)], name="user_created")
+        await self.learning_goals.create_index([(u, asc), ("status", asc), ("created_at", desc)], name="user_status_created")
+        await self.learning_progress.create_index([(u, asc), ("goal_id", asc), ("created_at", desc)], name="user_goal_created")
+        await self.memories.create_index([(u, asc), ("deleted_at", asc), ("category", asc)], name="user_deleted_category")
+        # Soft-deleted memories are purged 30 days after deletion (the field is only set on deleted documents).
+        await self.memories.create_index("purge_at", expireAfterSeconds=0, name="ttl_purge")
 
     async def close(self) -> None:
         if self._client is not None:

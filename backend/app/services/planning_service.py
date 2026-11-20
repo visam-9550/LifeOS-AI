@@ -138,6 +138,8 @@ class PlanningService:
                 raise MissingRequiredEntityError(
                     f"I need a bit more detail to do that: {', '.join(missing)}.",
                     details=[{"field": f, "message": "required"} for f in missing]) from exc
-            fields = [{"field": ".".join(str(p) for p in e["loc"]), "message": str(e["msg"])} for e in errors]
-            raise ToolValidationError(f"Some details look invalid: {', '.join(f['field'] for f in fields)}.",
-                                      details=fields) from exc
+            fields = [{"field": ".".join(str(p) for p in e["loc"]), "message": str(e["msg"]).removeprefix("Value error, ")}
+                      for e in errors]
+            # Cross-field problems have no field name: show their (value-free) message instead.
+            reasons = [f["field"] or f["message"] for f in fields][:3]
+            raise ToolValidationError(f"Some details look invalid: {'; '.join(reasons)}.", details=fields) from exc

@@ -143,5 +143,6 @@ async def test_profile_and_preferences_update(client):
     r = await client.patch("/api/v1/users/me", json={"full_name": "Alice B", "preferences": {"theme": "dark", "show_confidence": True}})
     assert r.status_code == 200
     body = r.json()
-    assert body["full_name"] == "Alice B" and body["preferences"] == {"theme": "dark", "show_confidence": True, "expand_analysis": False}
+    assert body["full_name"] == "Alice B" and body["preferences"] == {"theme": "dark", "show_confidence": True, "expand_analysis": False,
+                                                                           "timezone": "UTC"}
     assert (await client.patch("/api/v1/users/me", json={"preferences": {"theme": "neon"}})).status_code == 422

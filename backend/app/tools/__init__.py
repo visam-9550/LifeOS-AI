@@ -1,10 +1,31 @@
 """Tools: deterministic business operations behind a validated, permissioned executor.
 
-`register_default_tools` is where each phase adds its real tools (Phase 2: planner, finance, learning, memory).
-Phase 1 deliberately registers none: no specialist is executable yet, so Module 1 hand-off behaviour is unchanged.
+`register_default_tools` registers every real tool whose service is provided. A specialist agent only becomes executable
+when it has at least one registered tool; email/calendar/research/shopping stay unavailable until Phase 3 provides providers.
 """
+from typing import TYPE_CHECKING
+
 from app.tools.registry import ToolRegistry
 
+if TYPE_CHECKING:
+    from app.services.finance_service import FinanceService
+    from app.services.learning_service import LearningService
+    from app.services.memory_service import MemoryService
+    from app.services.planner_service import PlannerService
 
-def register_default_tools(registry: ToolRegistry) -> None:
-    return None
+
+def register_default_tools(registry: ToolRegistry, *, planner: "PlannerService | None" = None,
+                           finance: "FinanceService | None" = None, learning: "LearningService | None" = None,
+                           memory: "MemoryService | None" = None) -> None:
+    if planner is not None:
+        from app.tools.planner import register as register_planner
+        register_planner(registry, planner)
+    if finance is not None:
+        from app.tools.finance import register as register_finance
+        register_finance(registry, finance)
+    if learning is not None:
+        from app.tools.learning import register as register_learning
+        register_learning(registry, learning)
+    if memory is not None:
+        from app.tools.memory import register as register_memory
+        register_memory(registry, memory)

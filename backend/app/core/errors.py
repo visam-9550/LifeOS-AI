@@ -179,6 +179,18 @@ class ExecutionNotFoundError(NotFoundError):
     code, message = "execution_not_found", "Execution not found."
 
 
+class RecordNotFoundError(ExecutionError):
+    status_code, code, message, user_error = 404, "record_not_found", "I couldn't find that item.", True
+
+
+class AmbiguousReferenceError(ExecutionError):
+    status_code, code, message, user_error = 409, "ambiguous_reference", "More than one item matches. Please be more specific.", True
+
+
+class SensitiveDataError(ExecutionError):
+    status_code, code, message, user_error = 422, "sensitive_data_rejected", "I won't store sensitive data such as passwords, card numbers or keys.", True
+
+
 class ExecutionStateError(ExecutionError):
     status_code, code, message, user_error = 409, "invalid_execution_state", "This operation is not in a state that allows that.", True
 

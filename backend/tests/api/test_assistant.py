@@ -9,6 +9,13 @@ from tests.conftest import make_settings, register
 CHAT = "/api/v1/assistant/chat"
 
 
+@pytest.fixture
+def settings():
+    """These are the Module 1 hand-off tests: the specialists that Module 2 made executable are switched off here,
+    so they keep verifying the unchanged hand-off path (execution behaviour is covered in test_execution.py)."""
+    return make_settings(disabled_agents="PLANNER,FINANCE,LEARNING,MEMORY")
+
+
 async def chat(client, content, conversation_id=None, **extra):
     payload = {"content": content, **extra}
     if conversation_id:

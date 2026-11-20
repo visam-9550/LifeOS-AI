@@ -1,7 +1,9 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from pydantic import BaseModel, Field, field_validator
 
 from app.models.base import MongoModel, PyObjectId
 
@@ -10,6 +12,16 @@ class UserPreferences(BaseModel):
     theme: Literal["light", "dark", "system"] = "system"
     show_confidence: bool = False  # confidence is a model signal; hidden unless the user opts in
     expand_analysis: bool = False
+    timezone: str = "UTC"  # IANA name; used to interpret dates/times in reminders, tasks and reports
+
+    @field_validator("timezone")
+    @classmethod
+    def _valid_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError, OSError):
+            raise ValueError("Unknown timezone. Use an IANA name such as 'Asia/Kolkata'.")
+        return value
 
 
 class User(MongoModel):

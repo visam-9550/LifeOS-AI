@@ -115,4 +115,5 @@ async def authed(client):
 def tools_env(app):
     """Registers the TEST-ONLY tools into the app's tool registry (production registers none in Phase 1)."""
     from tests.fakes.fake_tools import install_test_tools
+    app.state.container.tools.clear()  # isolate the framework tests from the real production tools
     return install_test_tools(app.state.container.tools)

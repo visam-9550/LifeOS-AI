@@ -12,7 +12,7 @@ from bson import ObjectId
 from pymongo.errors import ConnectionFailure, DuplicateKeyError
 
 # collection name -> unique key tuples (partial: skipped when a field is absent/None)
-UNIQUE = {"users": [("email",)], "sessions": [("token_hash",)], "messages": [("conversation_id", "client_request_id")],
+UNIQUE = {"budgets": [("user_id", "category", "currency", "period")], "users": [("email",)], "sessions": [("token_hash",)], "messages": [("conversation_id", "client_request_id")],
           "execution_plans": [("user_id", "user_message_id")], "executions": [("user_id", "user_message_id")],
           "tool_execution_logs": [("user_id", "execution_id", "step_id")],
           "pending_confirmations": [("user_id", "execution_id")]}
@@ -95,17 +95,42 @@ class FakeCollection:
         self._check()
         return sum(1 for d in self.docs if _matches(d, flt))
 
+    @staticmethod
+    def _apply(d: dict, update: dict) -> None:
+        def container(path: str):
+            parts, cur = path.split("."), d
+            for p in parts[:-1]:
+                cur = cur.setdefault(p, {})
+            return cur, parts[-1]
+        for path, value in update.get("$set", {}).items():
+            cur, key = container(path)
+            cur[key] = value
+        for path, value in update.get("$inc", {}).items():
+            cur, key = container(path)
+            cur[key] = (cur.get(key) or 0) + value
+        for path, value in update.get("$push", {}).items():
+            cur, key = container(path)
+            cur.setdefault(key, []).append(copy.deepcopy(value))
+        for path in update.get("$unset", {}):
+            cur, key = container(path)
+            cur.pop(key, None)
+
     async def update_one(self, flt: dict, update: dict):
         self._check()
         for d in self.docs:
             if _matches(d, flt):
-                for path, value in update.get("$set", {}).items():
-                    parts, cur = path.split("."), d
-                    for p in parts[:-1]:
-                        cur = cur.setdefault(p, {})
-                    cur[parts[-1]] = value
+                self._apply(d, update)
                 return _Result(matched_count=1, modified_count=1)
         return _Result(matched_count=0, modified_count=0)
+
+    async def update_many(self, flt: dict, update: dict):
+        self._check()
+        n = 0
+        for d in self.docs:
+            if _matches(d, flt):
+                self._apply(d, update)
+                n += 1
+        return _Result(matched_count=n, modified_count=n)
 
     async def delete_one(self, flt: dict):
         self._check()
@@ -128,7 +153,9 @@ class FakeDatabase:
     def __init__(self):
         self.fail = False  # flip to simulate a MongoDB outage
         for name in ("users", "conversations", "messages", "sessions", "execution_failures", "execution_plans",
-                     "executions", "tool_execution_logs", "pending_confirmations"):
+                     "executions", "tool_execution_logs", "pending_confirmations", "tasks", "reminders",
+                     "financial_transactions", "budgets", "savings_goals", "learning_goals", "learning_progress",
+                     "memories"):
             setattr(self, name, FakeCollection(name, self))
 
     async def ping(self):

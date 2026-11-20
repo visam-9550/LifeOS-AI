@@ -20,6 +20,7 @@ from app.repositories.confirmation_repository import ConfirmationRepository
 from app.repositories.conversation_repository import ConversationRepository
 from app.repositories.execution_repository import ExecutionRepository
 from app.repositories.message_repository import MessageRepository
+from app.repositories.user_repository import UserRepository
 from app.schemas.execution import (TERMINAL_STATES, ExecutionOut, ExecutionPlan, ExecutionState, StepOut, StepState)
 from app.schemas.intent import Intent
 from app.services.permission_service import PermissionService
@@ -47,7 +48,7 @@ class ExecutionService:
     def __init__(self, *, settings: Settings, executions: ExecutionRepository, confirmations: ConfirmationRepository,
                  messages: MessageRepository, conversations: ConversationRepository, tools: ToolRegistry,
                  agents: AgentRegistry, permissions: PermissionService, executor: ToolExecutor,
-                 planning: PlanningService) -> None:
+                 planning: PlanningService, users: UserRepository) -> None:
         self._settings = settings
         self._executions = executions
         self._confirmations = confirmations
@@ -58,6 +59,7 @@ class ExecutionService:
         self._permissions = permissions
         self._executor = executor
         self._planning = planning
+        self._users = users
 
     # ------------------------------------------------------------------ reads
     async def get(self, user_id: ObjectId, execution_id: ObjectId) -> ExecutionRecord:
@@ -194,6 +196,8 @@ class ExecutionService:
             return await self.get(user_id, execution_id)  # not ours to run (already running/finished/cancelled)
         record = await self.get(user_id, execution_id)
         plan = self._plan_of(record)
+        owner = await self._users.get_by_id(user_id)
+        timezone_name = owner.preferences.timezone if owner else "UTC"
         blocked: set[str] = set()
         try:
             for step in plan.steps:
@@ -202,7 +206,7 @@ class ExecutionService:
                     await self._finish_step(record, step.step_id, StepState.SKIPPED, error_code="dependency_failed",
                                             error_message=SKIPPED_MESSAGE)
                     continue
-                outcome = await self._run_step(record, step)
+                outcome = await self._run_step(record, step, timezone_name)
                 if not outcome.ok:
                     blocked.add(step.step_id)
                 await self._finish_step(
@@ -327,7 +331,7 @@ class ExecutionService:
               else "execution_pending")
 
     # ------------------------------------------------------------------ internals
-    async def _run_step(self, record: ExecutionRecord, step) -> ToolOutcome:
+    async def _run_step(self, record: ExecutionRecord, step, timezone_name: str = "UTC") -> ToolOutcome:
         await self._executions.update_step(record.user_id, record.id, step.step_id,
                                            {"status": StepState.RUNNING.value, "started_at": utcnow()},
                                            only_in=[ExecutionState.RUNNING])
@@ -335,7 +339,8 @@ class ExecutionService:
             fresh = await self.get(record.user_id, record.id)
             await self._permissions.authorize_run(fresh, step)  # authorization again, immediately before execution
             ctx = ToolContext(user_id=record.user_id, execution_id=record.id, conversation_id=record.conversation_id,
-                              step_id=step.step_id, idempotency_key=f"{record.id}:{step.step_id}", now=utcnow())
+                              step_id=step.step_id, idempotency_key=f"{record.id}:{step.step_id}", now=utcnow(),
+                              timezone=timezone_name)
             outcome = await self._executor.run(ctx, step)
             if outcome.ok and outcome.output is not None:
                 problem = await self._agents.require(step.agent).verify(step, outcome.output)

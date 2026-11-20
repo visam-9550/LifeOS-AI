@@ -14,6 +14,7 @@ from app.repositories.confirmation_repository import ConfirmationRepository
 from app.repositories.conversation_repository import ConversationRepository
 from app.repositories.execution_repository import ExecutionRepository
 from app.repositories.message_repository import MessageRepository
+from app.repositories.planner_repository import ReminderRepository, TaskRepository
 from app.repositories.session_repository import SessionRepository
 from app.repositories.tool_log_repository import ToolLogRepository
 from app.repositories.user_repository import UserRepository
@@ -24,6 +25,7 @@ from app.services.conversation_service import ConversationService
 from app.services.execution_service import ExecutionService
 from app.services.llm_service import LLMProvider, build_llm_service
 from app.services.permission_service import PermissionService
+from app.services.planner_service import PlannerService
 from app.services.planning_service import PlanningService
 from app.services.title_service import TitleService
 from app.schemas.intent import Intent
@@ -51,6 +53,7 @@ class Container:
     tools: ToolRegistry
     agents: AgentRegistry
     execution_service: ExecutionService
+    planner_service: PlannerService
 
 
 
@@ -67,7 +70,8 @@ def build_container(settings: Settings, db: Database, llm: LLMProvider | None = 
 
     # --- Module 2: registries, permission/planning/execution services, execution graph nodes ---
     tools = ToolRegistry()
-    register_default_tools(tools)
+    planner_service = PlannerService(TaskRepository(db), ReminderRepository(db))
+    register_default_tools(tools, planner=planner_service)
     agents = AgentRegistry(settings, tools)
     providers = providers or NoProvidersConnected()
     executions_repo, confirmations = ExecutionRepository(db), ConfirmationRepository(db)
@@ -77,7 +81,8 @@ def build_container(settings: Settings, db: Database, llm: LLMProvider | None = 
     executor = ToolExecutor(tools, ToolLogRepository(db), providers, ToolDefaults.from_settings(settings))
     execution_service = ExecutionService(settings=settings, executions=executions_repo, confirmations=confirmations,
                                          messages=messages, conversations=conversations, tools=tools, agents=agents,
-                                         permissions=permissions, executor=executor, planning=planning)
+                                         permissions=permissions, executor=executor, planning=planning,
+                                         users=users)
     execution_nodes = ExecutionNodes(planning=planning, executions=execution_service)
 
     def is_executable(intent) -> bool:
@@ -91,4 +96,4 @@ def build_container(settings: Settings, db: Database, llm: LLMProvider | None = 
                      user_service=UserService(users),
                      conversation_service=ConversationService(conversations, messages),
                      assistant_service=assistant, title_service=titles, tools=tools, agents=agents,
-                     execution_service=execution_service)
+                     execution_service=execution_service, planner_service=planner_service)

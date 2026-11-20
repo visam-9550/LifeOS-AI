@@ -39,7 +39,8 @@ class AssistantNodes:
             raise AuthenticationError()
         # Only non-sensitive fields reach prompts (no email, no hash).
         return {"user_context": {"first_name": user.full_name.split()[0],
-                                 "now_utc": utcnow().strftime("%Y-%m-%d %H:%M UTC")}}
+                                 "now_utc": utcnow().strftime("%Y-%m-%d %H:%M UTC"),
+                                 "timezone": user.preferences.timezone}}
 
     async def load_history(self, state: AssistantState) -> dict[str, Any]:
         ctx = await self._context.load(ObjectId(state["user_id"]), ObjectId(state["conversation_id"]),

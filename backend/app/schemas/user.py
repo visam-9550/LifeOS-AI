@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from app.models.user import User, UserPreferences
 
@@ -24,6 +24,12 @@ class PreferencesUpdate(BaseModel):
     theme: Literal["light", "dark", "system"] | None = None
     show_confidence: bool | None = None
     expand_analysis: bool | None = None
+    timezone: str | None = Field(default=None, max_length=64)
+
+    @field_validator("timezone")
+    @classmethod
+    def _valid_timezone(cls, value: str | None) -> str | None:
+        return UserPreferences(timezone=value).timezone if value is not None else None
 
 
 class UserUpdate(BaseModel):
