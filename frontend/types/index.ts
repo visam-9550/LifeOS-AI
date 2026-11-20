@@ -1,0 +1,151 @@
+// Mirrors backend/app/schemas/*.py. Keep in sync with the API contract.
+
+export type Theme = "light" | "dark" | "system";
+
+export interface UserPreferences {
+  theme: Theme;
+  show_confidence: boolean;
+  expand_analysis: boolean;
+}
+
+export interface User {
+  id: string;
+  full_name: string;
+  email: string;
+  is_active: boolean;
+  is_verified: boolean;
+  preferences: UserPreferences;
+}
+
+export interface UserUpdate {
+  full_name?: string;
+  preferences?: Partial<UserPreferences>;
+}
+
+export type ConversationStatus = "active" | "archived";
+
+export interface Conversation {
+  id: string;
+  title: string;
+  status: ConversationStatus;
+  created_at: string;
+  updated_at: string;
+  last_message_at: string | null;
+  last_message_preview: string | null;
+}
+
+export interface ConversationPage {
+  items: Conversation[];
+  total: number;
+  page: number;
+  page_size: number;
+  has_more: boolean;
+}
+
+export const INTENTS = [
+  "GENERAL", "PLANNER", "FINANCE", "LEARNING", "EMAIL", "CALENDAR", "MEMORY", "RESEARCH", "SHOPPING",
+] as const;
+export type Intent = (typeof INTENTS)[number];
+
+export type AgentName =
+  | "general_assistant" | "planner_agent" | "finance_agent" | "learning_agent" | "email_agent"
+  | "calendar_agent" | "memory_agent" | "research_agent" | "shopping_agent";
+
+export type ExecutionStatus = "completed" | "handoff_prepared" | "clarification_needed";
+
+export interface ExtractedEntity {
+  name: string;
+  value: string;
+}
+
+/** Everything the "AI Analysis" panel shows. `confidence` is a model estimate, not a probability. */
+export interface IntentAnalysis {
+  primary_intent: Intent;
+  intents: Intent[];
+  target_agents: AgentName[];
+  intent_reason: string;
+  confidence?: number;
+  requires_action?: boolean;
+  requires_clarification?: boolean;
+  clarification_question?: string | null;
+  extracted_entities?: ExtractedEntity[];
+  execution_status?: ExecutionStatus;
+}
+
+export interface MessageMetadata {
+  intents?: Intent[];
+  confidence?: number;
+  requires_clarification?: boolean;
+  clarification_question?: string | null;
+  execution_status?: ExecutionStatus;
+  requires_action?: boolean;
+  extracted_entities?: ExtractedEntity[];
+  execution_summary?: string;
+}
+
+export interface ApiMessage {
+  id: string;
+  conversation_id: string;
+  role: "user" | "assistant";
+  content: string;
+  intent: Intent | null;
+  intent_reason: string | null;
+  target_agents: AgentName[];
+  status: string | null;
+  metadata: MessageMetadata;
+  created_at: string;
+}
+
+export interface MessagePage {
+  items: ApiMessage[];
+  has_more: boolean;
+  next_cursor: string | null;
+}
+
+export interface ChatRequest {
+  conversation_id?: string | null;
+  content: string;
+  client_request_id?: string;
+}
+
+export interface ChatResponse {
+  conversation_id: string;
+  message_id: string;
+  user_message_id: string;
+  response: string;
+  primary_intent: Intent;
+  intents: Intent[];
+  target_agents: AgentName[];
+  intent_reason: string;
+  confidence: number;
+  requires_action: boolean;
+  requires_clarification: boolean;
+  clarification_question: string | null;
+  extracted_entities: ExtractedEntity[];
+  execution_status: ExecutionStatus;
+  created_at: string;
+}
+
+export interface HealthResponse {
+  status: "ok" | "degraded";
+  llm_configured: boolean;
+  llm_provider: string;
+}
+
+export interface ApiErrorDetail {
+  field: string;
+  message: string;
+}
+
+/** Message as rendered in the chat UI (server messages + optimistic ones). */
+export interface UiMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  createdAt: string;
+  status: "sending" | "streaming" | "done" | "failed";
+  analysis?: IntentAnalysis;
+  error?: string;
+  errorCode?: string;
+  clientRequestId?: string;
+}

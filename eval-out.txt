@@ -1,0 +1,17 @@
+{
+  "n_cases": 59,
+  "intent_accuracy": 0.932,
+  "macro_precision": 0.966,
+  "macro_recall": 0.934,
+  "macro_f1": 0.947,
+  "multi_intent_exact_match": 0.898,
+  "clarification_accuracy": 0.983,
+  "latency_ms_mean": 1712.757,
+  "latency_ms_p50": 1668.387,
+  "latency_ms_p95": 2209.262,
+  "failed_calls": [],
+  "n_attempted": 59,
+  "provider": "openai",
+  "model": "gpt-4o-mini"
+}
+6 case(s) differ from expected intents; details in C:\Users\visam\OneDrive\Desktop\LifeOS AI\backend\evals\results.json

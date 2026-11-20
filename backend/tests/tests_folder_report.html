@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tests Folder Report</title>
+<style>
+  :root { --bg:#f7f8fa; --card:#fff; --text:#1c2230; --muted:#5b6475; --line:#e2e6ee; --accent:#3b5bdb; --code:#eef1f7; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#12151c; --card:#1a1f2b; --text:#e6e9f0; --muted:#9aa4b8; --line:#2a3142; --accent:#7c93ff; --code:#232a3a; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.6 system-ui,-apple-system,Segoe UI,sans-serif; }
+  main { max-width:960px; margin:0 auto; padding:32px 16px 64px; }
+  h1 { font-size:28px; margin:0 0 4px; }
+  h2 { font-size:20px; margin:36px 0 12px; }
+  p.sub { color:var(--muted); margin:0 0 24px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px 20px; margin-bottom:14px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:14px; }
+  .grid .card { margin:0; }
+  .card h3 { margin:0 0 6px; font-size:16px; color:var(--accent); }
+  code { background:var(--code); padding:1px 6px; border-radius:4px; font-size:13px; }
+  pre { background:var(--code); padding:12px 14px; border-radius:8px; overflow-x:auto; font-size:13px; margin:8px 0 0; }
+  table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  th, td { text-align:left; padding:10px 14px; border-bottom:1px solid var(--line); vertical-align:top; font-size:14px; }
+  th { background:var(--code); font-size:13px; }
+  tr:last-child td { border-bottom:0; }
+  td.n { text-align:right; font-variant-numeric:tabular-nums; }
+  ul { margin:6px 0 0; padding-left:20px; }
+  .note { border-left:4px solid var(--accent); }
+  .table-wrap { overflow-x:auto; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Tests Folder Report</h1>
+  <p class="sub">LifeOS AI &middot; <code>backend/tests/</code> &middot; what it is for and how it works</p>
+
+  <div class="card note">
+    <strong>In short:</strong> the <code>tests</code> folder holds the automated pytest suite for the backend. It checks that
+    authentication, conversations, the AI chat pipeline, intent classification, security helpers and database code behave
+    correctly. It runs without real services: an in-memory MongoDB fake and a scripted LLM stand in for the real ones.
+    A change that breaks existing behavior shows up as a failing test.
+  </div>
+
+  <h2>What the tests are used for</h2>
+  <div class="grid">
+    <div class="card"><h3>Catch regressions</h3>Run <code>pytest</code> after any change. A failing test points to the behavior that broke.</div>
+    <div class="card"><h3>Verify security</h3>Argon2id password hashing, JWT tampering and expiry, refresh-token rotation, CSRF, rate limiting, and cross-user access denial.</div>
+    <div class="card"><h3>Verify the AI pipeline</h3>Intent routing, clarification flow, handoff, context window, streaming, retries, idempotency, and LLM failure handling.</div>
+    <div class="card"><h3>Run with no external services</h3>No MongoDB, API key or network is needed by default. They run fast and give the same result every time.</div>
+    <div class="card"><h3>Check real MongoDB when wanted</h3>Setting <code>TEST_MONGODB_URL</code> runs the same tests on a real database, including index checks.</div>
+    <div class="card"><h3>Document behavior</h3>Test names such as <em>refresh_rotates_token_and_old_one_stops_working</em> describe the intended rules.</div>
+  </div>
+
+  <h2>Folder layout</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Path</th><th>Purpose</th><th style="text-align:right">Test functions</th></tr>
+    <tr><td><code>conftest.py</code></td><td>Shared fixtures: test settings, <code>db</code> (fake or real Mongo), <code>llm</code> (scripted), <code>app</code>, <code>client</code>, <code>make_client</code> (separate cookie jars = separate users), <code>authed</code> (a registered user). Its <code>ApiClient</code> sends the CSRF header automatically, like the frontend does.</td><td class="n">&ndash;</td></tr>
+    <tr><td><code>fakes/fake_mongo.py</code></td><td>In-memory stand-in for MongoDB.</td><td class="n">&ndash;</td></tr>
+    <tr><td><code>fakes/fake_llm.py</code></td><td><code>ScriptedLLM</code>: returns pre-set answers so the pipeline can be tested without a model.</td><td class="n">&ndash;</td></tr>
+    <tr><td><code>unit/test_security.py</code></td><td>Password hashing, JWT round-trip and tampering, expiry, refresh tokens stored hashed, password rules.</td><td class="n">8</td></tr>
+    <tr><td><code>unit/test_intent.py</code></td><td>Intent model validation, confidence bounds, routing rules, clarification, handoff metadata.</td><td class="n">8</td></tr>
+    <tr><td><code>unit/test_llm_service.py</code></td><td>LLM wrapper: structured output, retry on malformed output, timeout and provider error mapping, streaming, provider factory.</td><td class="n">9</td></tr>
+    <tr><td><code>unit/test_misc.py</code></td><td>History window and token budget, rate limiter, ObjectId validation, secret redaction, title cleanup.</td><td class="n">7</td></tr>
+    <tr><td><code>unit/test_eval_metrics.py</code></td><td>The eval metrics code and whether the intent dataset is well formed. This code is used by <code>evals/run_intent_eval.py</code>.</td><td class="n">4</td></tr>
+    <tr><td><code>integration/test_repositories.py</code></td><td>Database layer: unique emails, user scoping, cascade delete, cursor pagination, request-id idempotency, session rotation, real indexes.</td><td class="n">8</td></tr>
+    <tr><td><code>api/test_auth.py</code></td><td>Register, login, <code>/me</code>, token expiry and refresh, logout, CSRF, remember-me, login rate limit, profile updates.</td><td class="n">14</td></tr>
+    <tr><td><code>api/test_conversations.py</code></td><td>Conversation CRUD, search and pagination, input validation, and no access to another user's data.</td><td class="n">6</td></tr>
+    <tr><td><code>api/test_assistant.py</code></td><td>Chat endpoint end to end: routing, clarification, failures (504, 503, hidden errors), idempotent retries, concurrency lock, async titles, streaming, graph node order.</td><td class="n">31</td></tr>
+    <tr><td><code>agents/</code></td><td>Package placeholder. It contains no tests yet.</td><td class="n">0</td></tr>
+    <tr><td><strong>Total</strong></td><td></td><td class="n"><strong>95</strong></td></tr>
+  </table>
+  </div>
+  <p class="sub" style="margin-top:8px">The README reports 104 tests. That count is higher than 95 because pytest also counts each case of a parametrized test.</p>
+
+  <h2>Three levels of testing</h2>
+  <div class="grid">
+    <div class="card"><h3>Unit</h3>One function or class in isolation. Fast, with no database or HTTP.</div>
+    <div class="card"><h3>Integration</h3>Repository code against the database (fake or real) to check queries, indexes and constraints.</div>
+    <div class="card"><h3>API</h3>The full FastAPI app is called over HTTP with <code>httpx</code> (no server started), covering routes, cookies, CSRF, and error responses.</div>
+  </div>
+
+  <h2>How to run</h2>
+  <div class="card">
+<pre># all tests, in-memory fake DB + scripted LLM
+cd backend
+pytest
+
+# a single file or test
+pytest tests/api/test_auth.py
+pytest tests/api/test_auth.py -k csrf
+
+# same suite on a real MongoDB (PowerShell)
+$env:TEST_MONGODB_URL = "mongodb://localhost:27017"
+pytest</pre>
+  </div>
+
+  <h2>Limits to know about</h2>
+  <div class="card">
+    <ul>
+      <li>The scripted LLM tests the pipeline's logic only. It says nothing about the real model's accuracy. That is the job of <code>python -m evals.run_intent_eval</code>.</li>
+      <li>By default the tests run against an in-memory Mongo fake, so they do not prove real-MongoDB behavior unless <code>TEST_MONGODB_URL</code> is set.</li>
+      <li>The README notes that the suite has not yet been run against a real MongoDB or a live LLM.</li>
+      <li>The frontend has its own tests (<code>npm test</code>, <code>npm run test:e2e</code>) outside this folder.</li>
+    </ul>
+  </div>
+</main>
+</body>
+</html>

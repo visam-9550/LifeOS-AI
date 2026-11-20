@@ -1,0 +1,135 @@
+"""Minimal in-memory stand-in for the PyMongo async collections used by the repositories.
+
+Supports exactly what the app uses: equality / $gt $gte $lt $lte $ne $in $regex filters, $set updates
+(with dotted paths), sort/skip/limit cursors, unique constraints and fault injection. When
+TEST_MONGODB_URL is set the same test-suite runs against a real MongoDB instead (see conftest).
+"""
+import copy
+import re
+from typing import Any
+
+from bson import ObjectId
+from pymongo.errors import ConnectionFailure, DuplicateKeyError
+
+# collection name -> unique key tuples (partial: skipped when a field is absent/None)
+UNIQUE = {"users": [("email",)], "sessions": [("token_hash",)], "messages": [("conversation_id", "client_request_id")]}
+
+
+def _get(doc: dict, path: str) -> Any:
+    cur: Any = doc
+    for part in path.split("."):
+        if not isinstance(cur, dict) or part not in cur:
+            return None
+        cur = cur[part]
+    return cur
+
+
+def _match_value(value: Any, cond: Any) -> bool:
+    if isinstance(cond, dict) and any(k.startswith("$") for k in cond):
+        for op, arg in cond.items():
+            if op == "$gt" and not (value is not None and value > arg): return False
+            if op == "$gte" and not (value is not None and value >= arg): return False
+            if op == "$lt" and not (value is not None and value < arg): return False
+            if op == "$lte" and not (value is not None and value <= arg): return False
+            if op == "$ne" and value == arg: return False
+            if op == "$in" and value not in arg: return False
+            if op == "$regex":
+                flags = re.I if "i" in cond.get("$options", "") else 0
+                if value is None or not re.search(arg, str(value), flags): return False
+        return True
+    return value == cond
+
+
+def _matches(doc: dict, flt: dict) -> bool:
+    return all(_match_value(_get(doc, k), v) for k, v in flt.items())
+
+
+class _Result:
+    def __init__(self, **kw): self.__dict__.update(kw)
+
+
+class _Cursor:
+    def __init__(self, docs: list[dict]): self._docs = docs
+    def sort(self, key, direction=1):
+        self._docs.sort(key=lambda d: (_get(d, key) is None, _get(d, key)), reverse=direction < 0); return self
+    def skip(self, n): self._docs = self._docs[n:]; return self
+    def limit(self, n): self._docs = self._docs[:n] if n else self._docs; return self
+    async def to_list(self, length=None): return [copy.deepcopy(d) for d in (self._docs[:length] if length else self._docs)]
+
+
+class FakeCollection:
+    def __init__(self, name: str, db: "FakeDatabase"):
+        self.name, self._db, self.docs = name, db, []
+
+    def _check(self):
+        if self._db.fail:
+            raise ConnectionFailure("simulated MongoDB outage")
+
+    async def create_index(self, *a, **k): return "idx"
+
+    async def insert_one(self, doc: dict):
+        self._check()
+        doc = copy.deepcopy(doc)
+        doc.setdefault("_id", ObjectId())
+        for keys in UNIQUE.get(self.name, []):
+            vals = [_get(doc, k) for k in keys]
+            if any(v is None for v in vals):
+                continue
+            if any(all(_get(e, k) == v for k, v in zip(keys, vals)) for e in self.docs):
+                raise DuplicateKeyError(f"duplicate key {keys}")
+        self.docs.append(doc)
+        return _Result(inserted_id=doc["_id"])
+
+    async def find_one(self, flt: dict):
+        self._check()
+        return next((copy.deepcopy(d) for d in self.docs if _matches(d, flt)), None)
+
+    def find(self, flt: dict | None = None):
+        self._check()
+        return _Cursor([d for d in self.docs if _matches(d, flt or {})])
+
+    async def count_documents(self, flt: dict):
+        self._check()
+        return sum(1 for d in self.docs if _matches(d, flt))
+
+    async def update_one(self, flt: dict, update: dict):
+        self._check()
+        for d in self.docs:
+            if _matches(d, flt):
+                for path, value in update.get("$set", {}).items():
+                    parts, cur = path.split("."), d
+                    for p in parts[:-1]:
+                        cur = cur.setdefault(p, {})
+                    cur[parts[-1]] = value
+                return _Result(matched_count=1, modified_count=1)
+        return _Result(matched_count=0, modified_count=0)
+
+    async def delete_one(self, flt: dict):
+        self._check()
+        for i, d in enumerate(self.docs):
+            if _matches(d, flt):
+                del self.docs[i]
+                return _Result(deleted_count=1)
+        return _Result(deleted_count=0)
+
+    async def delete_many(self, flt: dict):
+        self._check()
+        keep = [d for d in self.docs if not _matches(d, flt)]
+        n, self.docs = len(self.docs) - len(keep), keep
+        return _Result(deleted_count=n)
+
+
+class FakeDatabase:
+    """Duck-types app.core.database.Database."""
+
+    def __init__(self):
+        self.fail = False  # flip to simulate a MongoDB outage
+        for name in ("users", "conversations", "messages", "sessions", "execution_failures"):
+            setattr(self, name, FakeCollection(name, self))
+
+    async def ping(self):
+        if self.fail:
+            raise ConnectionFailure("simulated MongoDB outage")
+
+    async def ensure_indexes(self): return None
+    async def close(self): return None

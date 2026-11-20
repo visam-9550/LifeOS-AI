@@ -1,0 +1,110 @@
+import os
+import uuid
+
+os.environ.setdefault("SECRET_KEY", "test-secret-key-that-is-at-least-32-characters")
+os.environ["APP_ENV"] = "test"
+
+import httpx  # noqa: E402
+import pytest  # noqa: E402
+import pytest_asyncio  # noqa: E402
+
+from app.core.config import Settings  # noqa: E402
+from app.main import create_app  # noqa: E402
+from tests.fakes.fake_llm import ScriptedLLM  # noqa: E402
+from tests.fakes.fake_mongo import FakeDatabase  # noqa: E402
+
+STRONG_PASSWORD = "Str0ng!Passw0rd"
+
+
+def make_settings(**overrides) -> Settings:
+    base = dict(secret_key="test-secret-key-that-is-at-least-32-characters", app_env="test", rate_limit_enabled=False)
+    return Settings(_env_file=None, **{**base, **overrides})
+
+
+@pytest.fixture
+def settings() -> Settings:
+    return make_settings()
+
+
+@pytest_asyncio.fixture
+async def db():
+    """In-memory fake by default; a real MongoDB when TEST_MONGODB_URL is set (same tests, both backends)."""
+    url = os.environ.get("TEST_MONGODB_URL")
+    if not url:
+        yield FakeDatabase()
+        return
+    from pymongo import AsyncMongoClient
+    from app.core.database import Database
+    client = AsyncMongoClient(url, tz_aware=True, serverSelectionTimeoutMS=4000)
+    name = f"lifeos_test_{uuid.uuid4().hex[:10]}"
+    database = Database(client[name], client)
+    await database.ensure_indexes()
+    yield database
+    await client.drop_database(name)
+    await client.close()
+
+
+@pytest.fixture
+def llm() -> ScriptedLLM:
+    return ScriptedLLM()
+
+
+class ApiClient(httpx.AsyncClient):
+    """httpx client that mimics the frontend: echoes the csrf_token cookie in X-CSRF-Token.
+    Pass csrf=False to omit the header (to test CSRF protection)."""
+
+    async def request(self, method, url, *, csrf=True, **kwargs):
+        if csrf and method.upper() in {"POST", "PUT", "PATCH", "DELETE"}:
+            token = self.cookies.get("csrf_token")
+            if token:
+                kwargs["headers"] = {"X-CSRF-Token": token, **(kwargs.get("headers") or {})}
+        return await super().request(method, url, **kwargs)
+
+    async def post(self, url, *, csrf=True, **kw): return await self.request("POST", url, csrf=csrf, **kw)
+    async def patch(self, url, *, csrf=True, **kw): return await self.request("PATCH", url, csrf=csrf, **kw)
+    async def put(self, url, *, csrf=True, **kw): return await self.request("PUT", url, csrf=csrf, **kw)
+    async def delete(self, url, *, csrf=True, **kw): return await self.request("DELETE", url, csrf=csrf, **kw)
+
+
+async def _make_client(app) -> ApiClient:
+    return ApiClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
+
+
+@pytest_asyncio.fixture
+async def app(settings, db, llm):
+    application = create_app(settings, db=db, llm=llm)
+    async with application.router.lifespan_context(application):
+        yield application
+
+
+@pytest_asyncio.fixture
+async def client(app):
+    async with await _make_client(app) as c:
+        yield c
+
+
+@pytest_asyncio.fixture
+async def make_client(app):
+    """Factory for additional independent clients (separate cookie jars = separate users)."""
+    clients: list[ApiClient] = []
+
+    async def factory() -> ApiClient:
+        c = await _make_client(app)
+        clients.append(c)
+        return c
+
+    yield factory
+    for c in clients:
+        await c.aclose()
+
+
+async def register(client: ApiClient, email="alice@example.com", name="Alice Example", password=STRONG_PASSWORD):
+    return await client.post("/api/v1/auth/register", json={"full_name": name, "email": email, "password": password,
+                                                            "confirm_password": password})
+
+
+@pytest_asyncio.fixture
+async def authed(client):
+    response = await register(client)
+    assert response.status_code == 201, response.text
+    return client
