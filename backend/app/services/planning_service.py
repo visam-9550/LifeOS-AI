@@ -102,6 +102,8 @@ class PlanningService:
             if spec.name != step.tool_name:
                 raise ToolNotFoundError()
             validated = self._parse_input(spec, step.input)
+            if spec.screen:
+                spec.screen(validated)
             if spec.needs_confirmation(validated) != step.requires_confirmation:
                 raise InvalidExecutionPlanError()
         if plan.requires_confirmation != any(s.requires_confirmation for s in plan.steps):
@@ -121,6 +123,8 @@ class PlanningService:
             raw[name] = item.value
         known = spec.input_model.model_fields.keys()
         validated = self._parse_input(spec, {k: v for k, v in raw.items() if k in known})  # unknown fields are dropped
+        if spec.screen:
+            spec.screen(validated)  # refuse before the plan (and its inputs) is ever stored
         return ExecutionStep(
             step_id=ids[draft.ref], agent=draft.agent, action=spec.action.upper(), tool_name=spec.name,
             input=validated.model_dump(mode="json"), category=spec.category,

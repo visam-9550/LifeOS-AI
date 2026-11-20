@@ -48,6 +48,9 @@ class ToolSpec:
     confirm_if: Callable[[Any], bool] | None = None
     describe: Callable[[Any], str] | None = None
     render: Callable[[Any], str] | None = None
+    # Runs on the validated input during planning, BEFORE anything is persisted. Raise an ExecutionError to refuse the
+    # input outright (e.g. secrets that must never be stored, not even inside an execution plan).
+    screen: Callable[[Any], None] | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
     def needs_confirmation(self, validated_input: BaseModel) -> bool:

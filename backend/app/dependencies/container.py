@@ -15,6 +15,7 @@ from app.repositories.conversation_repository import ConversationRepository
 from app.repositories.execution_repository import ExecutionRepository
 from app.repositories.message_repository import MessageRepository
 from app.repositories.finance_repository import BudgetRepository, SavingsGoalRepository, TransactionRepository
+from app.repositories.memory_repository import MemoryRepository
 from app.repositories.planner_repository import ReminderRepository, TaskRepository
 from app.repositories.session_repository import SessionRepository
 from app.repositories.tool_log_repository import ToolLogRepository
@@ -26,6 +27,7 @@ from app.services.conversation_service import ConversationService
 from app.services.execution_service import ExecutionService
 from app.services.finance_service import FinanceService
 from app.services.llm_service import LLMProvider, build_llm_service
+from app.services.memory_service import MemoryService
 from app.services.permission_service import PermissionService
 from app.services.planner_service import PlannerService
 from app.services.planning_service import PlanningService
@@ -57,6 +59,7 @@ class Container:
     execution_service: ExecutionService
     planner_service: PlannerService
     finance_service: FinanceService
+    memory_service: MemoryService
 
 
 
@@ -75,7 +78,8 @@ def build_container(settings: Settings, db: Database, llm: LLMProvider | None = 
     tools = ToolRegistry()
     planner_service = PlannerService(TaskRepository(db), ReminderRepository(db))
     finance_service = FinanceService(TransactionRepository(db), BudgetRepository(db), SavingsGoalRepository(db))
-    register_default_tools(tools, planner=planner_service, finance=finance_service)
+    memory_service = MemoryService(MemoryRepository(db))
+    register_default_tools(tools, planner=planner_service, finance=finance_service, memory=memory_service)
     agents = AgentRegistry(settings, tools)
     providers = providers or NoProvidersConnected()
     executions_repo, confirmations = ExecutionRepository(db), ConfirmationRepository(db)
@@ -101,4 +105,4 @@ def build_container(settings: Settings, db: Database, llm: LLMProvider | None = 
                      conversation_service=ConversationService(conversations, messages),
                      assistant_service=assistant, title_service=titles, tools=tools, agents=agents,
                      execution_service=execution_service, planner_service=planner_service,
-                     finance_service=finance_service)
+                     finance_service=finance_service, memory_service=memory_service)

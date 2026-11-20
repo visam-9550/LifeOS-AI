@@ -191,6 +191,10 @@ class SensitiveDataError(ExecutionError):
     status_code, code, message, user_error = 422, "sensitive_data_rejected", "I won't store sensitive data such as passwords, card numbers or keys.", True
 
 
+class MemoryConflictError(ExecutionError):
+    status_code, code, message, user_error = 409, "memory_conflict", "That conflicts with something already saved.", True
+
+
 class ExecutionStateError(ExecutionError):
     status_code, code, message, user_error = 409, "invalid_execution_state", "This operation is not in a state that allows that.", True
 
