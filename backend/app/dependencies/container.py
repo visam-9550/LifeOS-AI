@@ -97,7 +97,8 @@ def build_container(settings: Settings, db: Database, llm: LLMProvider | None = 
     classifier = IntentClassifier(llm)
     titles = TitleService(llm, conversations)
     nodes = AssistantNodes(users=users, context=context, classifier=classifier, responder=ResponseGenerator(llm),
-                           messages=messages, conversations=conversations)
+                           messages=messages, conversations=conversations,
+                           is_executable=lambda i: agents.is_executable(i))  # resolved late: `agents` is built below
 
     # --- Module 2: registries, permission/planning/execution services, execution graph nodes ---
     tools = ToolRegistry()

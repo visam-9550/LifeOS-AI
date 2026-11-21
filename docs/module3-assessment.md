@@ -81,7 +81,7 @@ New agent actions: `CREATE_CATEGORY`, `LIST_CATEGORIES`, `GET_SPENDING_SUMMARY`,
 5. Statement ingestion (CSV first; parser registry; validation, storage, review, idempotent import, rollback).
 6. Insights and goals.
 7. Frontend Finance workspace.
-8. Module 1/2 integration pass (hand-off, planner prompt, evals).
+8. Module 1/2 integration pass (hand-off, planner prompt, evals). **Done**: live `available` in hand-off metadata, connectivity note in the response prompt (stale "Finance not connected" removed), finance rules in the planner prompt, 8 finance eval cases added (not run: need a live LLM key).
 9. Security review, observability (LangSmith), load and failure tests, docs.
 
 ## 7. Decisions that need the owner (blockers for later phases, not for 1–4)

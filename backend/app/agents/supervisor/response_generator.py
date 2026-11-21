@@ -20,7 +20,8 @@ class ResponseGenerator:
         self._llm = llm
 
     def build_messages(self, *, message: str, history: list[ContextMessage], summary: str | None,
-                       user_context: dict, intent: IntentResult, handoff: bool) -> list[BaseMessage]:
+                       user_context: dict, intent: IntentResult, handoff: bool,
+                       connected: dict[str, bool] | None = None) -> list[BaseMessage]:
         system = ASSISTANT_SYSTEM_PROMPT
         if user_context.get("first_name"):
             system += f"\n\nThe user's first name is {user_context['first_name']}. Current UTC time: {user_context.get('now_utc')}."
@@ -32,6 +33,12 @@ class ResponseGenerator:
             agents=", ".join(specialists) or "none (answer directly)",
             summary=intent.execution_summary,
             mode="action request" if intent.requires_action else "information request")
+        if connected:
+            live = [k for k, v in connected.items() if v]
+            down = [k for k, v in connected.items() if not v]
+            system += "\n\nSPECIALIST CONNECTIVITY (authoritative, overrides any earlier statement): " + (
+                f"connected and able to act: {', '.join(live)}. " if live else "") + (
+                f"not connected: {', '.join(down)}." if down else "")
         if handoff:
             system += ("\nThis is a specialist request. Do not claim any action was performed; explain what you understood "
                        "and how the specialist will help once connected.")

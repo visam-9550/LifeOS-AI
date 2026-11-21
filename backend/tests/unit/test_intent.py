@@ -58,3 +58,20 @@ def test_handoff_metadata_marks_specialists_unavailable_and_skips_general():
     handoffs = build_handoffs(make_intent([Intent.FINANCE, Intent.GENERAL], "r", entities=[("amount", "250")]))
     assert [h["agent"] for h in handoffs] == ["finance_agent"]
     assert handoffs[0]["available"] is False and handoffs[0]["entities"] == [{"name": "amount", "value": "250"}]
+
+
+def test_handoff_availability_is_live_when_a_resolver_is_given():
+    intent = make_intent([Intent.FINANCE, Intent.EMAIL], "r")
+    handoffs = build_handoffs(intent, lambda i: i is Intent.FINANCE)
+    assert {h["agent"]: h["available"] for h in handoffs} == {"finance_agent": True, "email_agent": False}
+
+
+def test_response_prompt_reports_connectivity_and_has_no_stale_claim():
+    from app.agents.supervisor.response_generator import ResponseGenerator
+    gen = ResponseGenerator(None)  # type: ignore[arg-type]
+    msgs = gen.build_messages(message="hi", history=[], summary=None, user_context={}, handoff=True,
+                              intent=make_intent([Intent.FINANCE, Intent.EMAIL], "r"),
+                              connected={"FINANCE": True, "EMAIL": False})
+    text = msgs[0].content
+    assert "connected and able to act: FINANCE" in text and "not connected: EMAIL" in text
+    assert "are not connected yet" not in text

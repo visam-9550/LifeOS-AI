@@ -5,6 +5,7 @@ when the graph is run with `ainvoke` the writer is a no-op, so one code path ser
 normal and the streaming endpoint.
 """
 import time
+from collections.abc import Callable
 from typing import Any
 
 from bson import ObjectId
@@ -18,6 +19,7 @@ from app.graphs.state import AssistantState
 from app.repositories.conversation_repository import ConversationRepository
 from app.repositories.message_repository import MessageRepository
 from app.repositories.user_repository import UserRepository
+from app.schemas.intent import Intent
 from app.services.context_service import ContextService
 from app.utils.time import utcnow
 
@@ -25,7 +27,9 @@ from app.utils.time import utcnow
 class AssistantNodes:
     def __init__(self, *, users: UserRepository, context: ContextService, classifier: IntentClassifier,
                  responder: ResponseGenerator, messages: MessageRepository,
-                 conversations: ConversationRepository) -> None:
+                 conversations: ConversationRepository,
+                 is_executable: Callable[[Intent], bool] | None = None) -> None:
+        self._is_executable = is_executable
         self._users = users
         self._context = context
         self._classifier = classifier
@@ -72,13 +76,19 @@ class AssistantNodes:
 
     async def agent_handoff(self, state: AssistantState) -> dict[str, Any]:
         # Module 1: metadata only. Specialist executors plug in here via the agent registry.
-        return {"handoff": build_handoffs(state["intent"])}
+        return {"handoff": build_handoffs(state["intent"], self._is_executable)}
+
+    def _connected(self, intent) -> dict[str, bool] | None:
+        if self._is_executable is None:
+            return None
+        return {i.value: bool(self._is_executable(i)) for i in intent.intents if i is not Intent.GENERAL}
 
     async def generate_response(self, state: AssistantState) -> dict[str, Any]:
         writer = get_stream_writer()
         messages = self._responder.build_messages(
             message=state["user_message"], history=state["history"], summary=state.get("summary"),
-            user_context=state["user_context"], intent=state["intent"], handoff=state["route"] == "handoff")
+            user_context=state["user_context"], intent=state["intent"], handoff=state["route"] == "handoff",
+            connected=self._connected(state["intent"]))
         chunks: list[str] = []
         async for text in self._responder.stream_response(messages):
             chunks.append(text)

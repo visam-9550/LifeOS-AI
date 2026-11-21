@@ -631,5 +631,85 @@
   ],
   "expected_clarification": false,
   "history": []
+ },
+ {
+  "id": "c060",
+  "message": "How much did I spend on groceries this month?",
+  "expected_primary": "FINANCE",
+  "expected_intents": [
+   "FINANCE"
+  ],
+  "expected_clarification": false,
+  "history": []
+ },
+ {
+  "id": "c061",
+  "message": "Record 450 rupees for lunch at Big Bazaar.",
+  "expected_primary": "FINANCE",
+  "expected_intents": [
+   "FINANCE"
+  ],
+  "expected_clarification": false,
+  "history": []
+ },
+ {
+  "id": "c062",
+  "message": "Am I over budget on dining this month?",
+  "expected_primary": "FINANCE",
+  "expected_intents": [
+   "FINANCE"
+  ],
+  "expected_clarification": false,
+  "history": []
+ },
+ {
+  "id": "c063",
+  "message": "Put 2000 towards my vacation savings goal.",
+  "expected_primary": "FINANCE",
+  "expected_intents": [
+   "FINANCE"
+  ],
+  "expected_clarification": false,
+  "history": []
+ },
+ {
+  "id": "c064",
+  "message": "Any unusual spending lately?",
+  "expected_primary": "FINANCE",
+  "expected_intents": [
+   "FINANCE"
+  ],
+  "expected_clarification": false,
+  "history": []
+ },
+ {
+  "id": "c065",
+  "message": "What's the best way to start an emergency fund? Explain generally.",
+  "expected_primary": "GENERAL",
+  "expected_intents": [
+   "GENERAL"
+  ],
+  "expected_clarification": false,
+  "history": []
+ },
+ {
+  "id": "c066",
+  "message": "Which of my subscriptions am I paying for?",
+  "expected_primary": "FINANCE",
+  "expected_intents": [
+   "FINANCE"
+  ],
+  "expected_clarification": false,
+  "history": []
+ },
+ {
+  "id": "c067",
+  "message": "Remind me to pay the electricity bill on the 5th.",
+  "expected_primary": "PLANNER",
+  "expected_intents": [
+   "PLANNER"
+  ],
+  "expected_clarification": false,
+  "history": []
  }
 ]
