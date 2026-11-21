@@ -96,6 +96,11 @@ class TransactionRepository:
             logger.warning("finance scan truncated at %d rows", MAX_SCAN)
         return rows
 
+    async def earliest_date(self, user_id: ObjectId) -> str | None:
+        """The oldest live transaction date the user has, or None if they have recorded nothing at all."""
+        docs = await self._col.find({"user_id": user_id, "deleted_at": None}).sort("occurred_on", 1).limit(1).to_list(length=1)
+        return docs[0]["occurred_on"] if docs else None
+
     async def count_using_category(self, user_id: ObjectId, slug: str) -> int:
         """Live transactions that use `slug` as their category or subcategory."""
         base = {"user_id": user_id, "deleted_at": None}

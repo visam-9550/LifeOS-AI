@@ -101,3 +101,21 @@ New agent actions: `CREATE_CATEGORY`, `LIST_CATEGORIES`, `GET_SPENDING_SUMMARY`,
 * Python-side aggregation is bounded (10,000 rows per scan). The limit is surfaced as `truncated`, never silent. A Mongo aggregation path is a later optimisation.
 * PDF statements have no standard layout; any PDF parser will need per-bank rules and will mis-extract some files. Hence the mandatory review step before import.
 * Real MongoDB is still unavailable in this environment: new queries are verified on the fake only, plus skipped real-index tests.
+
+## 9. Progress
+
+| Phase | Status | Notes |
+|---|---|---|
+| 1 Transactions | Done | Provenance, status, notes, filters (text, amount, status), `GET /transactions/{id}`, duplicate detection (409 `possible_duplicate`, override with `allow_duplicate`), audit events with ids only, truncation reported instead of silent. |
+| 2 Categorization | Done | Taxonomy in code; user categories/subcategories; order: stated > learned > keyword rule > optional LLM (closed list, cleaned description only, thresholded) > ask. Corrections teach future rules only. |
+| 3 Budgets | Done | `BudgetService`; thresholds, active flag, PATCH, subcategory scope, history across periods, "no records" vs "spent nothing". |
+| 4 Analytics | Done | Summary, trends, category breakdown, recurring detection; frozen-clock tests; no LLM in any amount. Agent actions: `GET_SPENDING_SUMMARY`, `GET_SPENDING_TRENDS`, `GET_CATEGORY_BREAKDOWN`, `DETECT_RECURRING`. |
+| 5 Statements | Waiting on decisions in section 7 | |
+| 6 Insights and goals | Not started | |
+| 7 Frontend | Not started (chart approach pending) | |
+| 8 Integration | Not started | |
+| 9 Hardening, LangSmith | Not started | |
+
+Notes found while building: a category the user types that is not in the taxonomy is kept as typed (flagged `category_recognized: false`) rather than
+rejected; periods with no records never report a percentage change; budgets on a subcategory count only that subcategory.
+`GENERATE_EXPENSE_REPORT` (Module 2 Phase 2) still exists and overlaps with `GET_SPENDING_SUMMARY`; it is kept for compatibility.

@@ -133,7 +133,7 @@ class BudgetService:
         for start, end in windows:
             inside = [t for t in rows if start.isoformat() <= t.occurred_on <= end.isoformat()]
             spent = sum((t.amount for t in inside), Decimal(0))
-            change = int((spent - previous) / previous * 100) if previous else None
+            change = int((spent - previous) / previous * 100) if (previous and inside) else None  # no records = no evidence of a change
             items.append(f.BudgetPeriodItem(
                 period_start=start.isoformat(), period_end=end.isoformat(), spent=spent, limit=budget.amount,
                 percent_used=_percent(spent, budget.amount), over_budget=spent > budget.amount, transactions_counted=len(inside),

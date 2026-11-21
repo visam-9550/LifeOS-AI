@@ -287,3 +287,11 @@ def test_thresholds_text_without_numbers_is_rejected():
     from app.schemas.finance import BudgetPatch
     with pytest.raises(ValidationError):
         BudgetPatch(alert_thresholds="whenever")
+
+
+async def test_a_period_with_no_records_claims_no_change_in_spending(authed):
+    budget = await make_budget(authed, amount="1000")
+    await spend(authed, "400", on=months_back(1) + timedelta(days=3))  # last month only; nothing recorded this month
+    rows = (await authed.get(f"{BUDGETS}/{budget['id']}/history?periods=2")).json()["periods"]
+    assert [r["spent"] for r in rows] == ["400.00", "0.00"] and [r["transactions_counted"] for r in rows] == [1, 0]
+    assert rows[1]["change_vs_previous_percent"] is None  # "-100%" would wrongly suggest evidence that spending stopped

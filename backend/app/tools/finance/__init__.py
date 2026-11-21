@@ -1,11 +1,14 @@
 """Finance tools: thin adapters from the framework to FinanceService. Results state what was recorded, never estimates."""
+from app.schemas import analytics as an
 from app.schemas import categories as cat
 from app.schemas import finance as f
 from app.schemas.execution import PermissionCategory as Cat
 from app.schemas.intent import Intent
+from app.services.analytics_service import AnalyticsService
 from app.services.budget_service import BudgetService
 from app.services.categorization_service import CategorizationService
 from app.services.finance_service import FinanceService
+from app.services.recurring_service import RecurringService
 from app.tools.registry import ToolContext, ToolRegistry, ToolSpec
 from app.utils.money import fmt
 
@@ -21,6 +24,66 @@ def _status_line(i: f.BudgetStatusItem) -> str:
             f"{fmt(i.budget.limit, i.budget.currency)} ({i.percent_used}%), remaining {fmt(i.remaining, i.budget.currency)}{flag}{none}")
     extra = "".join(f"\n  ! {w}" for w in i.warnings) + ("\n  Note: more transactions exist than could be read, so spent is at least this much." if i.truncated else "")
     return text + extra
+
+
+def _notes(notes: list[str]) -> str:
+    return ("\n" + "\n".join(f"Note: {n}" for n in notes)) if notes else ""
+
+
+def _summary_text(o: an.SummaryOut) -> str:
+    scope = f" ({', '.join(o.included_categories)})" if o.included_categories else ""
+    if not o.currencies:
+        return f"Nothing to report for {o.period.label}{scope}." + _notes(o.notes)
+    lines = [f"{o.period.label.capitalize()}{scope}, recorded transactions only:"]
+    for c in o.currencies:
+        bits = [f"spent {fmt(c.expense, c.currency)}", f"income {fmt(c.income, c.currency)}", f"net {fmt(c.net, c.currency)}",
+                f"{c.transactions} transaction(s)", f"about {fmt(c.average_daily_expense, c.currency)} a day"]
+        if c.savings_rate_percent is not None:
+            bits.append(f"savings rate {c.savings_rate_percent}%")
+        if c.comparison and c.comparison.expense_change_percent is not None:
+            basis = "the same days of the previous period" if c.comparison.basis == "same_elapsed_days" else "the previous period"
+            bits.append(f"spending {c.comparison.expense_change_percent:+d}% vs {basis}")
+        lines.append(f"  {c.currency}: " + ", ".join(bits))
+        if c.top_categories:
+            lines.append("    Top categories: " + ", ".join(f"{t.category} {fmt(t.amount, c.currency)} ({t.percent}%)" for t in c.top_categories))
+    return "\n".join(lines) + _notes(o.notes)
+
+
+def _trend_text(o: an.TrendsOut) -> str:
+    if not o.currencies:
+        return f"No transactions are recorded in the last {o.months} months." + _notes(o.notes)
+    lines = [f"Month by month (recorded transactions only):"]
+    for c in o.currencies:
+        lines.append(f"  {c.currency}:")
+        for p in c.points:
+            change = "" if p.expense_change_percent is None else f", {p.expense_change_percent:+d}% vs the month before"
+            empty = " (nothing recorded)" if not p.transactions else ""
+            lines.append(f"    {p.month}: spent {fmt(p.expense, c.currency)}, income {fmt(p.income, c.currency)}{change}{empty}"
+                         + (" (in progress)" if p.in_progress else ""))
+        if c.highest_expense_month:
+            lines.append(f"    Highest spending month: {c.highest_expense_month}")
+    return "\n".join(lines) + _notes(o.notes)
+
+
+def _breakdown_text(o: an.CategoriesOut) -> str:
+    if not o.currencies:
+        return f"No {o.type}s are recorded for {o.period.label}." + _notes(o.notes)
+    lines = [f"{o.type.capitalize()} by category for {o.period.label}:"]
+    for c in o.currencies:
+        lines.append(f"  {c.currency} (total {fmt(c.total, c.currency)}):")
+        lines += [f"    {r.category}: {fmt(r.amount, c.currency)} ({r.percent}%, {r.transactions} transaction(s))" for r in c.rows]
+    return "\n".join(lines) + _notes(o.notes)
+
+
+def _recurring_text(o: an.RecurringOut) -> str:
+    if not o.items:
+        return "No recurring " + o.type + " pattern was found." + _notes(o.notes)
+    lines = [f"Recurring {o.type}s found in your records:"]
+    for i in o.items:
+        lines.append(f"  {i.description} - {i.frequency}, about {fmt(i.typical_amount, i.currency)} ({i.confidence} confidence"
+                     f"{'' if i.active else ', looks stopped'}); next expected {i.next_expected}. {i.evidence}")
+    lines += [f"  Active recurring total: about {fmt(t.monthly_total, t.currency)} a month across {t.active_items} item(s)." for t in o.totals]
+    return "\n".join(lines) + _notes(o.notes)
 
 
 def _history_text(o: f.BudgetHistoryOut) -> str:
@@ -46,7 +109,7 @@ def _report_text(o: f.ReportOut) -> str:
 
 
 def register(registry: ToolRegistry, svc: FinanceService, categorization: CategorizationService,
-             budgets: BudgetService) -> None:
+             budgets: BudgetService, analytics: AnalyticsService, recurring: RecurringService) -> None:
     F = Intent.FINANCE
 
     def provenance(ctx: ToolContext) -> dict:
@@ -99,6 +162,18 @@ def register(registry: ToolRegistry, svc: FinanceService, categorization: Catego
     async def list_categories(ctx: ToolContext, i: cat.CategoryListIn) -> cat.CategoryListOut:
         return cat.CategoryListOut(items=await categorization.list_categories(ctx.user_id, i.kind))
 
+    async def spending_summary(ctx: ToolContext, i: an.SummaryIn) -> an.SummaryOut:
+        return await analytics.summary(ctx.user_id, ctx.timezone, i)
+
+    async def spending_trends(ctx: ToolContext, i: an.TrendsIn) -> an.TrendsOut:
+        return await analytics.trends(ctx.user_id, ctx.timezone, i)
+
+    async def category_breakdown(ctx: ToolContext, i: an.CategoriesIn) -> an.CategoriesOut:
+        return await analytics.categories(ctx.user_id, ctx.timezone, i)
+
+    async def detect_recurring(ctx: ToolContext, i: an.RecurringIn) -> an.RecurringOut:
+        return await recurring.detect(ctx.user_id, ctx.timezone, i)
+
     def money(i) -> str:
         return fmt(i.amount, i.currency)
 
@@ -141,6 +216,15 @@ def register(registry: ToolRegistry, svc: FinanceService, categorization: Catego
                                    "\n".join(_status_line(i) for i in o.items) + "\n" + o.note)),
         ToolSpec("finance_budget_history", "GET_BUDGET_HISTORY", F, "Compare a budget's spending across recent periods",
                  f.BudgetHistoryIn, f.BudgetHistoryOut, budget_history, Cat.READ, idempotency="read_only", render=_history_text),
+        ToolSpec("finance_spending_summary", "GET_SPENDING_SUMMARY", F, "Totals for a period: income, expenses, net, savings rate, "
+                 "daily average and top categories, optionally for one category or group such as 'food'", an.SummaryIn,
+                 an.SummaryOut, spending_summary, Cat.READ, idempotency="read_only", render=_summary_text),
+        ToolSpec("finance_spending_trends", "GET_SPENDING_TRENDS", F, "Month-by-month income and spending", an.TrendsIn,
+                 an.TrendsOut, spending_trends, Cat.READ, idempotency="read_only", render=_trend_text),
+        ToolSpec("finance_category_breakdown", "GET_CATEGORY_BREAKDOWN", F, "Spending or income by category for a period",
+                 an.CategoriesIn, an.CategoriesOut, category_breakdown, Cat.READ, idempotency="read_only", render=_breakdown_text),
+        ToolSpec("finance_detect_recurring", "DETECT_RECURRING", F, "Find recurring payments in the recorded transactions",
+                 an.RecurringIn, an.RecurringOut, detect_recurring, Cat.READ, idempotency="read_only", render=_recurring_text),
         ToolSpec("finance_expense_report", "GENERATE_EXPENSE_REPORT", F, "Daily, weekly or monthly spending report", f.ReportIn,
                  f.ReportOut, report, Cat.READ, idempotency="read_only", render=_report_text),
         ToolSpec("finance_create_savings_goal", "CREATE_SAVINGS_GOAL", F, "Create a savings goal", f.SavingsGoalIn,

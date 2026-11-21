@@ -81,3 +81,9 @@ KEYWORD_RULES: dict[str, tuple[str, str | None]] = {
     "salary": ("salary", None), "payroll": ("salary", None), "freelance": ("business_income", None),
     "invoice": ("business_income", None),
 }
+
+
+# A word people use for several built-in categories at once. "How much did I spend on food?" means groceries + dining.
+# A user's own category with the same name always takes precedence over the group.
+CATEGORY_GROUPS: dict[str, tuple[str, ...]] = {"food": ("groceries", "dining"), "bills": ("utilities", "rent", "insurance"),
+                                               "transport": ("transport", "fuel"), "transportation": ("transport", "fuel")}

@@ -8,26 +8,29 @@ from typing import TYPE_CHECKING
 from app.tools.registry import ToolRegistry
 
 if TYPE_CHECKING:
+    from app.services.analytics_service import AnalyticsService
     from app.services.budget_service import BudgetService
     from app.services.categorization_service import CategorizationService
     from app.services.finance_service import FinanceService
     from app.services.learning_service import LearningService
     from app.services.memory_service import MemoryService
     from app.services.planner_service import PlannerService
+    from app.services.recurring_service import RecurringService
 
 
 def register_default_tools(registry: ToolRegistry, *, planner: "PlannerService | None" = None,
                            finance: "FinanceService | None" = None, learning: "LearningService | None" = None,
                            memory: "MemoryService | None" = None,
                            categorization: "CategorizationService | None" = None,
-                           budgets: "BudgetService | None" = None) -> None:
+                           budgets: "BudgetService | None" = None,
+                           analytics: "AnalyticsService | None" = None, recurring: "RecurringService | None" = None) -> None:
     if planner is not None:
         from app.tools.planner import register as register_planner
         register_planner(registry, planner)
     if finance is not None:
         from app.tools.finance import register as register_finance
-        assert categorization is not None and budgets is not None, "the finance tools need categorization and budgets"
-        register_finance(registry, finance, categorization, budgets)
+        assert all((categorization, budgets, analytics, recurring)), "the finance tools need categorization, budgets and analytics"
+        register_finance(registry, finance, categorization, budgets, analytics, recurring)
     if learning is not None:
         from app.tools.learning import register as register_learning
         register_learning(registry, learning)
