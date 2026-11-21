@@ -6,11 +6,14 @@ from typing import Any
 
 from bson import ObjectId
 
-from app.core.errors import RecordNotFoundError, ToolValidationError
+from app.core.errors import PossibleDuplicateError, RecordNotFoundError, ToolValidationError
+from app.core.logging import audit
 from app.models.finance import Budget, SavingsGoal, Transaction
 from app.repositories.finance_repository import BudgetRepository, SavingsGoalRepository, TransactionRepository
 from app.schemas import finance as f
 from app.services.refs import choose_one, is_object_id
+from app.utils.finance_text import description_key, token_overlap
+from app.utils.money import fmt
 from app.utils.recurrence import get_zone
 from app.utils.time import utcnow
 
@@ -58,12 +61,48 @@ class FinanceService:
         self._goals = goals
 
     # ------------------------------------------------------------------ transactions
-    async def record(self, user_id: ObjectId, tz: str, kind: str, data: f.TransactionIn) -> Transaction:
-        """Persist exactly what the user stated. Nothing is inferred, estimated or converted."""
-        return await self._tx.create(user_id, {
+    async def record(self, user_id: ObjectId, tz: str, kind: str, data: f.TransactionIn, *,
+                     source: dict[str, Any] | None = None) -> Transaction:
+        """Persist exactly what the user stated. Nothing is inferred, estimated or converted.
+        A transaction that looks like one already recorded is refused (PossibleDuplicateError) unless the caller sets
+        `allow_duplicate`, so a retried or repeated message cannot silently double-count money."""
+        occurred_on = _date_of(data.date, tz)
+        description = " ".join(data.description.split()) if data.description else None
+        key = description_key(description)
+        if not data.allow_duplicate:
+            duplicates = await self.find_duplicates(user_id, kind=kind, amount=data.amount, currency=data.currency,
+                                                    occurred_on=occurred_on, key=key)
+            if duplicates:
+                first = duplicates[0]
+                label = f" ('{first.description}')" if first.description else ""
+                raise PossibleDuplicateError(
+                    f"This looks like a transaction you already recorded: {fmt(first.amount, first.currency)} on "
+                    f"{first.occurred_on}{label}. If it is a separate one, tell me and I will record it anyway.",
+                    details=[{"id": str(d.id), "date": d.occurred_on, "amount": fmt(d.amount, d.currency),
+                              "description": d.description or ""} for d in duplicates[:5]])
+        created = await self._tx.create(user_id, {
             "type": kind, "amount": data.amount, "currency": data.currency, "category": normalize_category(data.category),
-            "description": " ".join(data.description.split()) if data.description else None,
-            "occurred_on": _date_of(data.date, tz)})
+            "category_source": "user", "category_confidence": 1.0, "description": description, "description_key": key,
+            "notes": " ".join(data.notes.split()) if data.notes else None, "occurred_on": occurred_on, "timezone": tz,
+            "status": data.status, "source": source or {"type": "manual"}})
+        audit("finance_transaction_created", user_id=str(user_id), transaction_id=str(created.id),
+              kind=kind, source=created.source.get("type"))  # ids only: amounts and descriptions are not logged
+        return created
+
+    async def find_duplicates(self, user_id: ObjectId, *, kind: str, amount: Decimal, currency: str, occurred_on: str,
+                              key: str, exclude: ObjectId | None = None) -> list[Transaction]:
+        """Existing transactions of the same type, currency and amount within one day whose description matches
+        (same normalized key, or at least half the words in common, or neither has a description)."""
+        day = date.fromisoformat(occurred_on)
+        window = ((day - timedelta(days=1)).isoformat(), (day + timedelta(days=1)).isoformat())
+        out = []
+        for candidate in await self._tx.near(user_id, type=kind, currency=currency, start=window[0], end=window[1]):
+            if candidate.id == exclude or candidate.amount != amount:
+                continue
+            if ((key and candidate.description_key == key) or token_overlap(key, candidate.description_key) >= 0.5
+                    or (not key and not candidate.description_key)):
+                out.append(candidate)
+        return out
 
     async def update_transaction(self, user_id: ObjectId, tz: str, ref: str, patch: f.TransactionPatch) -> Transaction:
         return await self.update_transaction_by_id(user_id, tz, (await self._resolve(user_id, ref)).id, patch)
@@ -80,36 +119,55 @@ class FinanceService:
                 raise ToolValidationError("To change the currency, also give the amount in the new currency. I never convert currencies.")
             changes["currency"] = patch.currency
         if patch.category is not None:
-            changes["category"] = normalize_category(patch.category)
+            changes.update(category=normalize_category(patch.category), category_source="user", category_confidence=1.0)
         if patch.description is not None:
             changes["description"] = " ".join(patch.description.split())
+            changes["description_key"] = description_key(changes["description"])
+        if patch.notes is not None:
+            changes["notes"] = " ".join(patch.notes.split())
+        if patch.status is not None:
+            changes["status"] = patch.status
         if patch.date is not None:
             changes["occurred_on"] = _date_of(patch.date, tz)
         updated = await self._tx.update(user_id, current, changes)
         if updated is None:
             raise RecordNotFoundError("I couldn't find that transaction.")
+        audit("finance_transaction_updated", user_id=str(user_id), transaction_id=str(tx_id), fields=sorted(changes))
         return updated
 
     async def delete_transaction(self, user_id: ObjectId, ref: str) -> Transaction:
         tx = await self._resolve(user_id, ref)
-        await self._tx.soft_delete(user_id, tx.id)
+        await self.delete_transaction_by_id(user_id, tx.id)
         return tx
 
     async def delete_transaction_by_id(self, user_id: ObjectId, tx_id: ObjectId) -> bool:
-        return await self._tx.soft_delete(user_id, tx_id)
+        deleted = await self._tx.soft_delete(user_id, tx_id)
+        if deleted:
+            audit("finance_transaction_deleted", user_id=str(user_id), transaction_id=str(tx_id))
+        return deleted
 
     async def get_transaction(self, user_id: ObjectId, tx_id: ObjectId) -> Transaction | None:
         return await self._tx.get(user_id, tx_id)
 
-    async def list_transactions(self, user_id: ObjectId, data: f.TransactionListIn) -> tuple[list[Transaction], int, list[f.CurrencyTotals]]:
-        kwargs = dict(type=data.type, category=normalize_category(data.category) if data.category else None,
-                      start=data.from_date[:10] if data.from_date else None, end=data.to_date[:10] if data.to_date else None)
-        everything = await self._tx.all_in_range(user_id, **kwargs)
+    async def list_transactions(self, user_id: ObjectId, data: f.TransactionListIn) -> tuple[list[Transaction], int, list[f.CurrencyTotals], bool]:
+        """(page, total matches, per-currency totals over ALL matches, truncated). Filters beyond date/category/type are
+        applied in Python Decimals so amount comparisons are exact."""
+        rows, truncated = await self._tx.scan(
+            user_id, type=data.type, category=normalize_category(data.category) if data.category else None,
+            start=data.from_date[:10] if data.from_date else None, end=data.to_date[:10] if data.to_date else None,
+            include_pending=data.status in (None, "pending"))
+        needle = data.q.lower().strip() if data.q else None
+        matches = [t for t in rows
+                   if (data.min_amount is None or t.amount >= data.min_amount)
+                   and (data.max_amount is None or t.amount <= data.max_amount)
+                   and (data.status is None or t.status == data.status)
+                   and (needle is None or needle in (t.description or "").lower() or needle in (t.notes or "").lower())]
         totals: dict[str, list[Decimal]] = defaultdict(lambda: [Decimal(0), Decimal(0)])
-        for t in everything:
-            totals[t.currency][0 if t.type == "income" else 1] += t.amount
-        return (everything[:data.limit], len(everything),
-                [f.CurrencyTotals(currency=c, income=v[0], expense=v[1]) for c, v in sorted(totals.items())])
+        for t in matches:
+            if t.status == "posted":  # pending transactions are listed but never added to totals
+                totals[t.currency][0 if t.type == "income" else 1] += t.amount
+        return (matches[:data.limit], len(matches),
+                [f.CurrencyTotals(currency=c, income=v[0], expense=v[1]) for c, v in sorted(totals.items())], truncated)
 
     # ------------------------------------------------------------------ budgets
     async def create_budget(self, user_id: ObjectId, data: f.BudgetIn) -> Budget:

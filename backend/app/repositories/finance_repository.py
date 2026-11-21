@@ -1,4 +1,5 @@
 """Finance persistence. Decimals are converted to Decimal128 at this boundary; every query includes user_id."""
+import logging
 from decimal import Decimal
 from typing import Any
 
@@ -11,6 +12,7 @@ from app.services.refs import contains_pattern
 from app.utils.money import to_db
 from app.utils.time import utcnow
 
+logger = logging.getLogger("lifeos.finance")
 MAX_SCAN = 10_000  # upper bound on documents summed in Python for one report/budget check
 
 
@@ -25,7 +27,7 @@ class TransactionRepository:
     async def create(self, user_id: ObjectId, fields: dict[str, Any]) -> Transaction:
         now = utcnow()
         doc = {"user_id": user_id, "created_at": now, "updated_at": now, "deleted_at": None, "revisions": [],
-               **_encode(fields)}
+               "import_key": None, "attachments": [], **_encode(fields)}
         doc["_id"] = (await self._col.insert_one(doc)).inserted_id
         return Transaction.model_validate(doc)
 
@@ -70,11 +72,32 @@ class TransactionRepository:
                                                 currency=currency)).sort("occurred_on", -1).limit(limit).to_list(length=limit)
         return [Transaction.model_validate(d) for d in docs]
 
+    async def scan(self, user_id: ObjectId, *, type: str | None = None, category: str | None = None,
+                   start: str | None = None, end: str | None = None, currency: str | None = None,
+                   include_pending: bool = False) -> tuple[list[Transaction], bool]:
+        """Every matching record for exact aggregation in Python Decimals, bounded by MAX_SCAN.
+        Returns (rows, truncated): `truncated` is True when more records matched than were read, so callers can say so
+        instead of silently under-counting. Pending (not yet posted) transactions are excluded unless asked for."""
+        query = self._query(user_id, type=type, category=category, start=start, end=end, currency=currency)
+        if not include_pending:
+            query["status"] = {"$ne": "pending"}  # documents stored before status existed have no field: they count as posted
+        docs = await self._col.find(query).sort("occurred_on", -1).limit(MAX_SCAN + 1).to_list(length=MAX_SCAN + 1)
+        truncated = len(docs) > MAX_SCAN
+        return [Transaction.model_validate(d) for d in docs[:MAX_SCAN]], truncated
+
     async def all_in_range(self, user_id: ObjectId, *, type: str | None = None, category: str | None = None,
                            start: str | None = None, end: str | None = None, currency: str | None = None) -> list[Transaction]:
-        """Every matching record (bounded by MAX_SCAN) for exact aggregation in Python Decimals."""
-        return await self.search(user_id, type=type, category=category, start=start, end=end, currency=currency,
-                                 limit=MAX_SCAN)
+        """Posted records in range (bounded by MAX_SCAN). Logs a warning if the bound was hit."""
+        rows, truncated = await self.scan(user_id, type=type, category=category, start=start, end=end, currency=currency)
+        if truncated:
+            logger.warning("finance scan truncated at %d rows", MAX_SCAN)
+        return rows
+
+    async def near(self, user_id: ObjectId, *, type: str, currency: str, start: str, end: str) -> list[Transaction]:
+        """Same type/currency within a date window (candidates for duplicate detection; amounts compared by the caller)."""
+        docs = await self._col.find(self._query(user_id, type=type, category=None, start=start, end=end,
+                                                currency=currency)).limit(200).to_list(length=200)
+        return [Transaction.model_validate(d) for d in docs]
 
     async def update(self, user_id: ObjectId, current: Transaction, changes: dict[str, Any]) -> Transaction | None:
         now = utcnow()

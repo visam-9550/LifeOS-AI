@@ -31,11 +31,14 @@ def _report_text(o: f.ReportOut) -> str:
 def register(registry: ToolRegistry, svc: FinanceService) -> None:
     F = Intent.FINANCE
 
+    def provenance(ctx: ToolContext) -> dict:
+        return {"type": "agent", "conversation_id": str(ctx.conversation_id), "execution_id": str(ctx.execution_id)}
+
     async def create_expense(ctx: ToolContext, i: f.TransactionIn) -> f.TransactionItem:
-        return f.TransactionItem.from_model(await svc.record(ctx.user_id, ctx.timezone, "expense", i))
+        return f.TransactionItem.from_model(await svc.record(ctx.user_id, ctx.timezone, "expense", i, source=provenance(ctx)))
 
     async def create_income(ctx: ToolContext, i: f.TransactionIn) -> f.TransactionItem:
-        return f.TransactionItem.from_model(await svc.record(ctx.user_id, ctx.timezone, "income", i))
+        return f.TransactionItem.from_model(await svc.record(ctx.user_id, ctx.timezone, "income", i, source=provenance(ctx)))
 
     async def update_transaction(ctx: ToolContext, i: f.TransactionUpdateIn) -> f.TransactionItem:
         patch = f.TransactionPatch(**i.model_dump(exclude={"transaction"}))
@@ -46,8 +49,9 @@ def register(registry: ToolRegistry, svc: FinanceService) -> None:
         return f.TransactionDeletedOut(id=str(tx.id), display=fmt(tx.amount, tx.currency), description=tx.description)
 
     async def list_transactions(ctx: ToolContext, i: f.TransactionListIn) -> f.TransactionListOut:
-        items, total, totals = await svc.list_transactions(ctx.user_id, i)
-        return f.TransactionListOut(items=[f.TransactionItem.from_model(t) for t in items], total=total, totals=totals)
+        items, total, totals, truncated = await svc.list_transactions(ctx.user_id, i)
+        return f.TransactionListOut(items=[f.TransactionItem.from_model(t) for t in items], total=total, totals=totals,
+                                    truncated=truncated)
 
     async def create_budget(ctx: ToolContext, i: f.BudgetIn) -> f.BudgetItem:
         return f.BudgetItem.from_model(await svc.create_budget(ctx.user_id, i))
@@ -91,7 +95,8 @@ def register(registry: ToolRegistry, svc: FinanceService) -> None:
                  f.TransactionListOut, list_transactions, Cat.READ, idempotency="read_only",
                  render=lambda o: ("No matching transactions." if not o.items else
                                    f"{o.total} matching transaction(s); showing {len(o.items)}:\n" + "\n".join(f"  {_tx_line(t)}" for t in o.items)
-                                   + "\nTotals: " + "; ".join(f"{t.currency} income {t.income:,.2f}, expense {t.expense:,.2f}" for t in o.totals))),
+                                   + "\nTotals: " + "; ".join(f"{t.currency} income {t.income:,.2f}, expense {t.expense:,.2f}" for t in o.totals)
+                                   + ("\nNote: there are more records than could be read, so these totals are incomplete." if o.truncated else ""))),
         ToolSpec("finance_create_budget", "CREATE_BUDGET", F, "Create a spending limit (a plan, not a transaction)", f.BudgetIn,
                  f.BudgetItem, create_budget, Cat.INTERNAL_WRITE,
                  render=lambda o: f"Created {o.display}. This is a spending limit, not a recorded expense.",

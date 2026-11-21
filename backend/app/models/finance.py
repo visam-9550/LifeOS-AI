@@ -17,8 +17,20 @@ class Transaction(MongoModel):
     amount: Money
     currency: str
     category: str
-    description: str | None = None
-    occurred_on: str
+    subcategory: str | None = None
+    # How the category was decided: user (stated/corrected by the user), learned (user's earlier correction), rule
+    # (built-in keyword), llm (suggested and above the confidence threshold), legacy (stored before categorization existed).
+    category_source: Literal["user", "learned", "rule", "llm", "default", "legacy"] = "legacy"
+    category_confidence: float = 1.0
+    description: str | None = None  # exactly as the user/statement provided it (never rewritten by categorization)
+    description_key: str = ""  # normalized form used for duplicate, recurring and rule matching
+    notes: str | None = None
+    occurred_on: str  # the user's local calendar date
+    timezone: str = "UTC"  # the zone `occurred_on` was interpreted in
+    status: Literal["posted", "pending"] = "posted"  # only posted transactions count in analytics and budgets
+    source: dict[str, Any] = Field(default_factory=dict)  # {"type": manual|agent|api|import, conversation_id?, execution_id?, ...}
+    import_key: str | None = None  # set for imported rows: unique per user, makes imports idempotent
+    attachments: list[dict[str, Any]] = Field(default_factory=list)  # references to source statements, never file contents
     created_at: datetime
     updated_at: datetime
     deleted_at: datetime | None = None  # soft delete: history is preserved

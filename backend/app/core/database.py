@@ -87,6 +87,11 @@ class Database:
                                                        name="user_deleted_date")
         await self.financial_transactions.create_index([(u, asc), ("category", asc), ("occurred_on", desc)],
                                                        name="user_category_date")
+        await self.financial_transactions.create_index([(u, asc), ("deleted_at", asc), ("description_key", asc)],
+                                                       name="user_description_key")
+        # Imported rows carry an import_key; unique per user so re-running or racing an import cannot duplicate records.
+        await self.financial_transactions.create_index([(u, asc), ("import_key", asc)], unique=True, name="uniq_import_key",
+                                                       partialFilterExpression={"import_key": {"$type": "string"}})
         await self.budgets.create_index([(u, asc), ("category", asc), ("currency", asc), ("period", asc)], unique=True,
                                         name="uniq_budget")
         await self.savings_goals.create_index([(u, asc), ("created_at", desc)], name="user_created")

@@ -28,6 +28,8 @@ def _fixed2(value: Decimal) -> str:
 
 Money = Annotated[Decimal, BeforeValidator(_coerce), Field(gt=0, max_digits=14, decimal_places=2),
                   AfterValidator(lambda v: v.quantize(CENT))]
+# A non-negative amount used as a search bound (0 allowed).
+MoneyBound = Annotated[Decimal, BeforeValidator(_coerce), Field(ge=0, max_digits=14, decimal_places=2)]
 # JSON representation of any amount in a response: a string with exactly 2 decimals ("500.00"), never a float.
 Fixed2 = Annotated[Decimal, BeforeValidator(_coerce), PlainSerializer(_fixed2, return_type=str)]
 # Stored/aggregated value that may legitimately be zero or negative (e.g. remaining budget).

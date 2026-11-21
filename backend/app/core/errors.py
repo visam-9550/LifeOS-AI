@@ -195,6 +195,10 @@ class MemoryConflictError(ExecutionError):
     status_code, code, message, user_error = 409, "memory_conflict", "That conflicts with something already saved.", True
 
 
+class PossibleDuplicateError(ExecutionError):
+    status_code, code, message, user_error = 409, "possible_duplicate", "This looks like a transaction you already recorded.", True
+
+
 class ExecutionStateError(ExecutionError):
     status_code, code, message, user_error = 409, "invalid_execution_state", "This operation is not in a state that allows that.", True
 
