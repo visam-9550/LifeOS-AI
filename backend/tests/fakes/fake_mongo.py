@@ -12,7 +12,7 @@ from bson import ObjectId
 from pymongo.errors import ConnectionFailure, DuplicateKeyError
 
 # collection name -> unique key tuples (partial: skipped when a field is absent/None)
-UNIQUE = {"statement_import_jobs": [("user_id", "statement_id")], "financial_categories": [("user_id", "slug")], "category_rules": [("user_id", "pattern_key")], "budgets": [("user_id", "category", "currency", "period")], "financial_transactions": [("user_id", "import_key")], "users": [("email",)], "sessions": [("token_hash",)], "messages": [("conversation_id", "client_request_id")],
+UNIQUE = {"financial_insights": [("user_id", "key")], "statement_import_jobs": [("user_id", "statement_id")], "financial_categories": [("user_id", "slug")], "category_rules": [("user_id", "pattern_key")], "budgets": [("user_id", "category", "currency", "period")], "financial_transactions": [("user_id", "import_key")], "users": [("email",)], "sessions": [("token_hash",)], "messages": [("conversation_id", "client_request_id")],
           "execution_plans": [("user_id", "user_message_id")], "executions": [("user_id", "user_message_id")],
           "tool_execution_logs": [("user_id", "execution_id", "step_id")],
           "pending_confirmations": [("user_id", "execution_id")]}
@@ -36,6 +36,7 @@ def _match_value(value: Any, cond: Any) -> bool:
             if op == "$lte" and not (value is not None and value <= arg): return False
             if op == "$ne" and value == arg: return False
             if op == "$in" and value not in arg: return False
+            if op == "$nin" and value in arg: return False
             if op == "$regex":
                 flags = re.I if "i" in cond.get("$options", "") else 0
                 if value is None or not re.search(arg, str(value), flags): return False
@@ -155,7 +156,7 @@ class FakeDatabase:
         for name in ("users", "conversations", "messages", "sessions", "execution_failures", "execution_plans",
                      "executions", "tool_execution_logs", "pending_confirmations", "tasks", "reminders",
                      "financial_transactions", "budgets", "savings_goals", "financial_categories", "category_rules",
-                     "financial_statements", "statement_import_jobs", "learning_goals", "learning_progress",
+                     "financial_statements", "statement_import_jobs", "financial_insights", "learning_goals", "learning_progress",
                      "memories"):
             setattr(self, name, FakeCollection(name, self))
 

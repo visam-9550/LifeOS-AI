@@ -1,13 +1,16 @@
 """Read-only analytics over the user's recorded transactions (all numbers computed by the backend)."""
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 
 from app.api.v1.finance import build
-from app.dependencies.auth import current_user, get_container
+from app.dependencies.auth import current_user, get_container, rate_limit_by_user
 from app.dependencies.container import Container
 from app.models.user import User
+from app.core.errors import NotFoundError
 from app.schemas import analytics as a
+from app.schemas import insights as ins
+from app.utils.ids import parse_object_id
 
 router = APIRouter(prefix="/finance/analytics", tags=["finance-analytics"])
 PeriodName = Literal["today", "week", "month", "last_week", "last_month", "year", "last_year", "custom"]
@@ -45,3 +48,19 @@ async def recurring(type: Literal["expense", "income"] = "expense", lookback_mon
                     container: Container = Depends(get_container)) -> a.RecurringOut:
     spec = build(a.RecurringIn, type=type, lookback_months=lookback_months, min_occurrences=min_occurrences)
     return await container.recurring_service.detect(user.id, user.preferences.timezone, spec)
+
+
+@router.get("/insights", response_model=ins.InsightsOut, dependencies=[Depends(rate_limit_by_user("execution"))])
+async def insights(period: Literal["month", "last_month"] = "month", explain: bool = False, include_dismissed: bool = False,
+                   user: User = Depends(current_user), container: Container = Depends(get_container)) -> ins.InsightsOut:
+    """Findings computed from your recorded data. `explain=true` adds a short AI-written explanation per insight (numbers
+    in it are checked against the computed facts)."""
+    spec = build(ins.InsightsIn, period=period, explain=explain, include_dismissed=include_dismissed)
+    return await container.insights_service.generate(user.id, user.preferences.timezone, spec)
+
+
+@router.post("/insights/{insight_id}/dismiss", status_code=204)
+async def dismiss_insight(insight_id: str, user: User = Depends(current_user), container: Container = Depends(get_container)) -> Response:
+    if not await container.insights_service.dismiss(user.id, parse_object_id(insight_id)):
+        raise NotFoundError("Insight not found.")
+    return Response(status_code=204)

@@ -8,9 +8,9 @@ from bson import ObjectId
 
 from app.core.errors import PossibleDuplicateError, RecordNotFoundError, ToolValidationError
 from app.core.logging import audit
-from app.models.finance import SavingsGoal, Transaction
+from app.models.finance import Transaction
 from app.services.categorization_service import CategorizationService
-from app.repositories.finance_repository import SavingsGoalRepository, TransactionRepository
+from app.repositories.finance_repository import TransactionRepository
 from app.schemas import finance as f
 from app.services.refs import choose_one, is_object_id
 from app.utils.finance_text import description_key, is_duplicate_match
@@ -27,10 +27,8 @@ def _date_of(value: str | None, tz: str) -> str:
 
 
 class FinanceService:
-    def __init__(self, transactions: TransactionRepository, goals: SavingsGoalRepository,
-                 categorization: CategorizationService) -> None:
+    def __init__(self, transactions: TransactionRepository, categorization: CategorizationService) -> None:
         self._tx = transactions
-        self._goals = goals
         self._cat = categorization
 
     async def _slug(self, user_id: ObjectId, text: str) -> str:
@@ -191,15 +189,6 @@ class FinanceService:
                 previous_expense=earlier,
                 change_percent=int((spent - earlier) / earlier * 100) if earlier else None))
         return f.ReportOut(period=data.period, start=start.isoformat(), end=end.isoformat(), currencies=reports)
-
-    # ------------------------------------------------------------------ savings goals
-    async def create_savings_goal(self, user_id: ObjectId, data: f.SavingsGoalIn) -> SavingsGoal:
-        return await self._goals.create(user_id, {
-            "name": data.name, "currency": data.currency, "target_amount": data.target_amount,
-            "saved_amount": data.saved_amount, "target_date": data.target_date[:10] if data.target_date else None})
-
-    async def list_savings_goals(self, user_id: ObjectId) -> list[SavingsGoal]:
-        return await self._goals.all_for_user(user_id)
 
     # ------------------------------------------------------------------ internals
     async def _resolve(self, user_id: ObjectId, ref: str) -> Transaction:

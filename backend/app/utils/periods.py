@@ -60,6 +60,14 @@ class PeriodWindow:
             return self.start - timedelta(days=span), self.start - timedelta(days=1)
         return previous_bounds(self.base, self.start)
 
+    def comparison(self) -> tuple[date, date, str]:
+        """(start, end, basis). An in-progress month/week/year is compared with the same number of days of the previous
+        one, so a half-finished period is not measured against a complete one."""
+        start, end = self.previous()
+        if self.in_progress and self.base != "custom" and self.elapsed_days < self.total_days:
+            return start, min(end, start + timedelta(days=self.elapsed_days - 1)), "same_elapsed_days"
+        return start, end, "full_period"
+
 
 _BASE = {"today": "daily", "week": "weekly", "last_week": "weekly", "month": "monthly", "last_month": "monthly",
          "year": "yearly", "last_year": "yearly", "custom": "custom"}

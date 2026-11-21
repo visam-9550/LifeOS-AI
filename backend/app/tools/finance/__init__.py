@@ -3,16 +3,20 @@ from app.schemas import analytics as an
 from app.schemas import categories as cat
 from app.schemas import statements as st
 from app.schemas import finance as f
+from app.schemas import insights as ins
 from app.schemas.execution import PermissionCategory as Cat
 from app.schemas.intent import Intent
 from app.services.analytics_service import AnalyticsService
 from app.services.budget_service import BudgetService
 from app.services.categorization_service import CategorizationService
 from app.services.finance_service import FinanceService
+from app.services.goal_service import GoalService, goal_view
+from app.services.insights_service import InsightsService
 from app.services.recurring_service import RecurringService
 from app.services.statement_service import StatementService
 from app.tools.registry import ToolContext, ToolRegistry, ToolSpec
 from app.utils.money import fmt
+from app.utils.periods import local_today
 
 
 def _tx_line(o: f.TransactionItem) -> str:
@@ -101,6 +105,28 @@ def _statement_text(o: st.StatementOut) -> str:
     return f"'{o.filename}' ({o.currency}) is {o.status.replace('_', ' ')}.{detail} {next_step}" + (f" {o.error}" if o.error else "")
 
 
+def _goal_text(g: f.SavingsItem) -> str:
+    text = f"{g.name}: {fmt(g.saved, g.currency)} of {fmt(g.target, g.currency)} ({g.percent}%), remaining {fmt(g.remaining, g.currency)}"
+    if g.status != "active":
+        text += f" - {g.status}"
+    if g.monthly_needed is not None and g.target_date:
+        text += f"; about {fmt(g.monthly_needed, g.currency)} a month is needed to reach it by {g.target_date}"
+        if g.on_track is not None:
+            text += " (on track)" if g.on_track else f" (behind: recent contributions average {fmt(g.recent_monthly_average or 0, g.currency)} a month)"
+    return text + "".join(f" {n}" for n in g.notes)
+
+
+def _insights_text(o: ins.InsightsOut) -> str:
+    if not o.insights:
+        return f"No insights for {o.period.label}. " + " ".join(o.notes)
+    lines = [f"Insights for {o.period.label} (computed from your recorded transactions):"]
+    for i in o.insights:
+        lines.append(f"  [{i.severity}] {i.title}\n      {i.summary}\n      How: {i.calculation}. Confidence: {i.confidence}."
+                     + (f" Limits: {' '.join(i.limitations)}" if i.limitations else "")
+                     + (f"\n      {i.explanation}" if i.explanation else ""))
+    return "\n".join(lines) + ("\n" + " ".join(f"Note: {n}" for n in o.notes) if o.notes else "")
+
+
 def _history_text(o: f.BudgetHistoryOut) -> str:
     lines = [f"{o.budget.display}, last {len(o.periods)} period(s):"]
     for p in o.periods:
@@ -125,7 +151,7 @@ def _report_text(o: f.ReportOut) -> str:
 
 def register(registry: ToolRegistry, svc: FinanceService, categorization: CategorizationService,
              budgets: BudgetService, analytics: AnalyticsService, recurring: RecurringService,
-             statements: StatementService) -> None:
+             statements: StatementService, goals: GoalService, insights: InsightsService) -> None:
     F = Intent.FINANCE
 
     def provenance(ctx: ToolContext) -> dict:
@@ -166,10 +192,22 @@ def register(registry: ToolRegistry, svc: FinanceService, categorization: Catego
         return await svc.report(ctx.user_id, ctx.timezone, i)
 
     async def create_goal(ctx: ToolContext, i: f.SavingsGoalIn) -> f.SavingsItem:
-        return f.SavingsItem.from_model(await svc.create_savings_goal(ctx.user_id, i))
+        return goal_view(await goals.create(ctx.user_id, i), local_today(ctx.timezone))
 
     async def list_goals(ctx: ToolContext, i: f.SavingsListIn) -> f.SavingsListOut:
-        return f.SavingsListOut(items=[f.SavingsItem.from_model(g) for g in await svc.list_savings_goals(ctx.user_id)])
+        today = local_today(ctx.timezone)
+        return f.SavingsListOut(items=[goal_view(g, today) for g in await goals.list_goals(ctx.user_id, include_completed=i.include_completed)])
+
+    async def update_goal(ctx: ToolContext, i: f.SavingsGoalUpdateIn) -> f.SavingsItem:
+        patch = f.SavingsGoalPatch(**i.model_dump(exclude={"goal"}))
+        return goal_view(await goals.update_by_ref(ctx.user_id, i.goal, patch), local_today(ctx.timezone))
+
+    async def add_to_goal(ctx: ToolContext, i: f.ContributionToolIn) -> f.SavingsItem:
+        goal, _ = await goals.contribute(ctx.user_id, ctx.timezone, i.goal, f.ContributionIn(amount=i.amount, date=i.date, note=i.note))
+        return goal_view(goal, local_today(ctx.timezone))
+
+    async def financial_insights(ctx: ToolContext, i: ins.InsightsIn) -> ins.InsightsOut:
+        return await insights.generate(ctx.user_id, ctx.timezone, i)
 
     async def create_category(ctx: ToolContext, i: cat.CategoryCreateIn) -> cat.CategoryItem:
         created = await categorization.create_category(ctx.user_id, i)
@@ -257,10 +295,19 @@ def register(registry: ToolRegistry, svc: FinanceService, categorization: Catego
                  st.StatementRefIn, st.StatementOut, statement_status, Cat.READ, idempotency="read_only", render=_statement_text),
         ToolSpec("finance_expense_report", "GENERATE_EXPENSE_REPORT", F, "Daily, weekly or monthly spending report", f.ReportIn,
                  f.ReportOut, report, Cat.READ, idempotency="read_only", render=_report_text),
-        ToolSpec("finance_create_savings_goal", "CREATE_SAVINGS_GOAL", F, "Create a savings goal", f.SavingsGoalIn,
+        ToolSpec("finance_create_savings_goal", "CREATE_SAVINGS_GOAL", F, "Create a savings goal (tracking only)", f.SavingsGoalIn,
                  f.SavingsItem, create_goal, Cat.INTERNAL_WRITE,
-                 render=lambda o: f"Created savings goal '{o.name}': {fmt(o.saved, o.currency)} of {fmt(o.target, o.currency)} saved ({o.percent}%).",
+                 render=lambda o: f"Created savings goal '{o.name}': {fmt(o.saved, o.currency)} of {fmt(o.target, o.currency)} saved ({o.percent}%)."
+                 + (f" About {fmt(o.monthly_needed, o.currency)} a month is needed to reach it by {o.target_date}." if o.monthly_needed else ""),
                  describe=lambda i: f"Create savings goal '{i.name}' for {fmt(i.target_amount, i.currency)}"),
+        ToolSpec("finance_update_savings_goal", "UPDATE_SAVINGS_GOAL", F, "Change a savings goal's name, target, target date or status",
+                 f.SavingsGoalUpdateIn, f.SavingsItem, update_goal, Cat.INTERNAL_WRITE,
+                 render=lambda o: f"Updated savings goal. {_goal_text(o)}", describe=lambda i: f"Update the savings goal matching '{i.goal}'"),
+        ToolSpec("finance_add_to_savings_goal", "ADD_TO_SAVINGS_GOAL", F, "Record money the user says they set aside for a goal "
+                 "(bookkeeping only: nothing is transferred)", f.ContributionToolIn, f.SavingsItem, add_to_goal, Cat.INTERNAL_WRITE,
+                 render=lambda o: ("Goal reached! " if o.status == "completed" else "Recorded. ") + _goal_text(o)
+                 + " This only records your contribution: no money was moved.",
+                 describe=lambda i: f"Record {i.amount} saved toward the goal matching '{i.goal}'"),
         ToolSpec("finance_create_category", "CREATE_CATEGORY", F, "Create a custom category or subcategory", cat.CategoryCreateIn,
                  cat.CategoryItem, create_category, Cat.INTERNAL_WRITE,
                  render=lambda o: f"Created {'subcategory' if o.parent_slug else 'category'} '{o.name}'"
@@ -273,9 +320,10 @@ def register(registry: ToolRegistry, svc: FinanceService, categorization: Catego
                      + ("" if c.system else " [custom]") for c in o.items)),
         ToolSpec("finance_list_savings_goals", "LIST_SAVINGS_GOALS", F, "List savings goals and progress", f.SavingsListIn,
                  f.SavingsListOut, list_goals, Cat.READ, idempotency="read_only",
-                 render=lambda o: "You have no savings goals." if not o.items else "\n".join(
-                     f"{g.name}: {fmt(g.saved, g.currency)} of {fmt(g.target, g.currency)} ({g.percent}%), remaining {fmt(g.remaining, g.currency)}"
-                     for g in o.items)),
+                 render=lambda o: "You have no savings goals." if not o.items else "\n".join(_goal_text(g) for g in o.items)),
+        ToolSpec("finance_financial_insights", "GET_FINANCIAL_INSIGHTS", F, "Findings about spending, budgets, recurring payments, "
+                 "cash flow and goals, each with its supporting numbers", ins.InsightsIn, ins.InsightsOut, financial_insights, Cat.READ,
+                 idempotency="read_only", timeout_seconds=90.0, render=_insights_text),
     ]
     for spec in specs:
         registry.register(spec)

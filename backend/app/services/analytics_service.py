@@ -45,6 +45,10 @@ class AnalyticsService:
         self._tx = transactions
         self._cat = categorization
 
+    async def has_any_transactions(self, user_id: ObjectId) -> bool:
+        """Whether the user has recorded anything at all (live transactions of any date)."""
+        return await self._tx.earliest_date(user_id) is not None
+
     # ------------------------------------------------------------------ helpers
     @staticmethod
     def _window(tz: str, spec: a.PeriodIn) -> PeriodWindow:
@@ -121,11 +125,7 @@ class AnalyticsService:
         posted, pending, truncated = await self._posted(user_id, window.start, window.end, flt, spec.currency)
 
         # Comparison window: an in-progress month/week/year is compared with the same number of days of the previous one.
-        prev_start, prev_end = window.previous()
-        basis = "full_period"
-        if window.in_progress and window.base != "custom" and window.elapsed_days < window.total_days:
-            prev_end = min(prev_end, prev_start + timedelta(days=window.elapsed_days - 1))
-            basis = "same_elapsed_days"
+        prev_start, prev_end, basis = window.comparison()
         before, _, before_truncated = await self._posted(user_id, prev_start, prev_end, flt, spec.currency)
         truncated = truncated or before_truncated
 

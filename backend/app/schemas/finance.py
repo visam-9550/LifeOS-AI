@@ -293,6 +293,9 @@ class ReportOut(BaseModel):
 
 
 # ---------------------------------------------------------------- savings goals
+GoalStatus = Annotated[Literal["active", "completed", "cancelled"], BeforeValidator(_lower)]
+
+
 class SavingsGoalIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     target_amount: Money
@@ -306,6 +309,40 @@ class SavingsGoalIn(BaseModel):
         return " ".join(value.split())
 
 
+class SavingsGoalPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    target_amount: Money | None = None
+    target_date: WhenStr | None = None
+    clear_target_date: bool = False
+    status: GoalStatus | None = None
+
+    @model_validator(mode="after")
+    def _something_changes(self):
+        if all(v in (None, False) for v in (self.name, self.target_amount, self.target_date, self.clear_target_date, self.status)):
+            raise ValueError("nothing to update")
+        if self.target_date and self.clear_target_date:
+            raise ValueError("give a target_date or clear it, not both")
+        return self
+
+
+class SavingsGoalUpdateIn(SavingsGoalPatch):
+    goal: Ref
+
+
+class ContributionIn(BaseModel):
+    amount: Money
+    date: WhenStr | None = Field(default=None, description="When it was set aside (ISO date); today if omitted")
+    note: str | None = Field(default=None, max_length=200)
+
+
+class ContributionToolIn(ContributionIn):
+    goal: Ref
+
+
+class SavingsListIn(BaseModel):
+    include_completed: bool = False
+
+
 class SavingsItem(BaseModel):
     id: str
     name: str
@@ -315,19 +352,16 @@ class SavingsItem(BaseModel):
     remaining: Fixed2
     percent: int
     target_date: str | None = None
-
-    @classmethod
-    def from_model(cls, g: SavingsGoal) -> "SavingsItem":
-        remaining = max(g.target_amount - g.saved_amount, Decimal("0"))
-        return cls(id=str(g.id), name=g.name, currency=g.currency, target=g.target_amount, saved=g.saved_amount,
-                   remaining=remaining, percent=int(min(g.saved_amount / g.target_amount * 100, Decimal(100))),
-                   target_date=g.target_date)
+    status: Literal["active", "completed", "cancelled"] = "active"
+    contributions: int = 0
+    days_left: int | None = None
+    overdue: bool = False
+    monthly_needed: Fixed2 | None = None  # remaining / months left, rounded UP so paying it actually reaches the target
+    recent_monthly_average: Fixed2 | None = None  # contributions over the last 90 days / 3; None if none were ever recorded
+    on_track: bool | None = None  # needs both a target date and a contribution history; otherwise unknown, not "no"
+    notes: list[str] = Field(default_factory=list)
 
 
 class SavingsListOut(BaseModel):
     items: list[SavingsItem]
-
-
-class SavingsListIn(BaseModel):
-    pass
-
+    note: str = "Goals are tracking only: recording a contribution does not move any money."

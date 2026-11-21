@@ -182,10 +182,29 @@ class SavingsGoalRepository:
 
     async def create(self, user_id: ObjectId, fields: dict[str, Any]) -> SavingsGoal:
         now = utcnow()
-        doc = {"user_id": user_id, "created_at": now, "updated_at": now, **_encode(fields)}
+        doc = {"user_id": user_id, "status": "active", "contributions": [], "completed_at": None, "created_at": now,
+               "updated_at": now, **_encode(fields)}
         doc["_id"] = (await self._col.insert_one(doc)).inserted_id
         return SavingsGoal.model_validate(doc)
 
-    async def all_for_user(self, user_id: ObjectId) -> list[SavingsGoal]:
-        docs = await self._col.find({"user_id": user_id}).sort("_id", -1).limit(100).to_list(length=100)
+    async def get(self, user_id: ObjectId, goal_id: ObjectId) -> SavingsGoal | None:
+        doc = await self._col.find_one({"_id": goal_id, "user_id": user_id})
+        return SavingsGoal.model_validate(doc) if doc else None
+
+    async def all_for_user(self, user_id: ObjectId, *, include_inactive: bool = False) -> list[SavingsGoal]:
+        query: dict[str, Any] = {"user_id": user_id}
+        if not include_inactive:
+            query["status"] = {"$nin": ["completed", "cancelled"]}  # goals stored before the field existed are active
+        docs = await self._col.find(query).sort("_id", -1).limit(100).to_list(length=100)
         return [SavingsGoal.model_validate(d) for d in docs]
+
+    async def patch(self, user_id: ObjectId, goal_id: ObjectId, fields: dict[str, Any]) -> SavingsGoal | None:
+        result = await self._col.update_one({"_id": goal_id, "user_id": user_id},
+                                            {"$set": {**_encode(fields), "updated_at": utcnow()}})
+        return await self.get(user_id, goal_id) if result.matched_count else None
+
+    async def add_contribution(self, user_id: ObjectId, goal_id: ObjectId, entry: dict[str, Any]) -> SavingsGoal | None:
+        """Append atomically so two simultaneous contributions are both kept (no read-modify-write)."""
+        result = await self._col.update_one({"_id": goal_id, "user_id": user_id, "status": "active"},
+                                            {"$push": {"contributions": entry}, "$set": {"updated_at": utcnow()}})
+        return await self.get(user_id, goal_id) if result.matched_count else None

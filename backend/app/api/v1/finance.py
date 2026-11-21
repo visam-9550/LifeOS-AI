@@ -11,7 +11,9 @@ from app.dependencies.container import Container
 from app.models.user import User
 from app.schemas import categories as cat
 from app.schemas import finance as f
+from app.services.goal_service import goal_view
 from app.utils.ids import parse_object_id
+from app.utils.periods import local_today
 
 router = APIRouter(prefix="/finance", tags=["finance"])
 M = TypeVar("M", bound=BaseModel)
@@ -168,3 +170,41 @@ async def rename_category(slug: str, payload: cat.CategoryRenameIn, user: User =
 async def delete_category(slug: str, user: User = Depends(current_user), container: Container = Depends(get_container)) -> Response:
     await container.categorization_service.delete_category(user.id, slug)
     return Response(status_code=204)
+
+
+# ---------------------------------------------------------------- savings goals (tracking only: nothing here moves money)
+class GoalNotFound(NotFoundError):
+    code, message = "goal_not_found", "Savings goal not found."
+
+
+@router.post("/goals", response_model=f.SavingsItem, status_code=201)
+async def create_goal(payload: f.SavingsGoalIn, user: User = Depends(current_user),
+                      container: Container = Depends(get_container)) -> f.SavingsItem:
+    return goal_view(await container.goal_service.create(user.id, payload), local_today(user.preferences.timezone))
+
+
+@router.get("/goals", response_model=f.SavingsListOut)
+async def list_goals(include_completed: bool = False, user: User = Depends(current_user),
+                     container: Container = Depends(get_container)) -> f.SavingsListOut:
+    today = local_today(user.preferences.timezone)
+    goals = await container.goal_service.list_goals(user.id, include_completed=include_completed)
+    return f.SavingsListOut(items=[goal_view(g, today) for g in goals])
+
+
+@router.patch("/goals/{goal_id}", response_model=f.SavingsItem)
+async def update_goal(goal_id: str, payload: f.SavingsGoalPatch, user: User = Depends(current_user),
+                      container: Container = Depends(get_container)) -> f.SavingsItem:
+    oid = parse_object_id(goal_id)
+    if not await container.goal_service.get(user.id, oid):
+        raise GoalNotFound()
+    return goal_view(await container.goal_service.update(user.id, oid, payload), local_today(user.preferences.timezone))
+
+
+@router.post("/goals/{goal_id}/contributions", response_model=f.SavingsItem, status_code=201)
+async def add_contribution(goal_id: str, payload: f.ContributionIn, user: User = Depends(current_user),
+                           container: Container = Depends(get_container)) -> f.SavingsItem:
+    goal = await container.goal_service.get(user.id, parse_object_id(goal_id))
+    if not goal:
+        raise GoalNotFound()
+    updated, _ = await container.goal_service.contribute_to(user.id, user.preferences.timezone, goal, payload)
+    return goal_view(updated, local_today(user.preferences.timezone))

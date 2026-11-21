@@ -58,8 +58,13 @@ class SavingsGoal(MongoModel):
     name: str
     currency: str
     target_amount: Money
-    saved_amount: Amount
+    saved_amount: Amount  # what was already saved when the goal was created; contributions are added on top
     target_date: str | None = None
+    status: Literal["active", "completed", "cancelled"] = "active"
+    # Money the user says they set aside, newest last: {"amount": "500.00", "date": "2026-11-20", "note": str | None, "at": datetime}.
+    # This is bookkeeping only: nothing here moves money.
+    contributions: list[dict[str, Any]] = Field(default_factory=list)
+    completed_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 

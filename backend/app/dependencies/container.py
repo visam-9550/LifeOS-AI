@@ -16,6 +16,7 @@ from app.repositories.execution_repository import ExecutionRepository
 from app.repositories.message_repository import MessageRepository
 from app.repositories.category_repository import CategoryRepository, CategoryRuleRepository
 from app.repositories.finance_repository import BudgetRepository, SavingsGoalRepository, TransactionRepository
+from app.repositories.insight_repository import InsightRepository
 from app.repositories.learning_repository import LearningGoalRepository, LearningProgressRepository
 from app.repositories.memory_repository import MemoryRepository
 from app.repositories.statement_repository import ImportJobRepository, StatementRepository
@@ -33,6 +34,9 @@ from app.services.budget_service import BudgetService
 from app.services.categorization_service import CategorizationService
 from app.services.category_classifier import CategoryClassifier
 from app.services.finance_service import FinanceService
+from app.services.goal_service import GoalService
+from app.services.insight_explainer import InsightExplainer
+from app.services.insights_service import InsightsService
 from app.services.learning_content import LearningContentGenerator
 from app.services.learning_service import LearningService
 from app.services.llm_service import LLMProvider, build_llm_service
@@ -77,6 +81,8 @@ class Container:
     analytics_service: AnalyticsService
     recurring_service: RecurringService
     statement_service: StatementService
+    goal_service: GoalService
+    insights_service: InsightsService
     memory_service: MemoryService
     learning_service: LearningService
 
@@ -99,10 +105,13 @@ def build_container(settings: Settings, db: Database, llm: LLMProvider | None = 
     transactions_repo = TransactionRepository(db)
     categorization = CategorizationService(CategoryRepository(db), CategoryRuleRepository(db), transactions_repo,
                                            CategoryClassifier(llm))
-    finance_service = FinanceService(transactions_repo, SavingsGoalRepository(db), categorization)
+    finance_service = FinanceService(transactions_repo, categorization)
+    goal_service = GoalService(SavingsGoalRepository(db))
     budget_service = BudgetService(BudgetRepository(db), transactions_repo, categorization)
     analytics_service = AnalyticsService(transactions_repo, categorization)
     recurring_service = RecurringService(transactions_repo)
+    insights_service = InsightsService(analytics=analytics_service, budgets=budget_service, recurring=recurring_service,
+                                       goals=goal_service, insights=InsightRepository(db), explainer=InsightExplainer(llm))
     statement_service = StatementService(
         settings=settings, statements=StatementRepository(db), jobs=ImportJobRepository(db), transactions=transactions_repo,
         categorization=categorization, files=LocalFileStore(settings.statement_storage_dir), parsers=default_registry())
@@ -111,7 +120,7 @@ def build_container(settings: Settings, db: Database, llm: LLMProvider | None = 
     register_default_tools(tools, planner=planner_service, finance=finance_service, memory=memory_service,
                            learning=learning_service, categorization=categorization,
                            budgets=budget_service, analytics=analytics_service, recurring=recurring_service,
-                           statements=statement_service)
+                           statements=statement_service, goals=goal_service, insights=insights_service)
     agents = AgentRegistry(settings, tools)
     providers = providers or NoProvidersConnected()
     executions_repo, confirmations = ExecutionRepository(db), ConfirmationRepository(db)
@@ -138,5 +147,5 @@ def build_container(settings: Settings, db: Database, llm: LLMProvider | None = 
                      assistant_service=assistant, title_service=titles, tools=tools, agents=agents,
                      execution_service=execution_service, planner_service=planner_service,
                      finance_service=finance_service, categorization_service=categorization, budget_service=budget_service, analytics_service=analytics_service,
-                     recurring_service=recurring_service, statement_service=statement_service, memory_service=memory_service,
+                     recurring_service=recurring_service, statement_service=statement_service, goal_service=goal_service, insights_service=insights_service, memory_service=memory_service,
                      learning_service=learning_service)
