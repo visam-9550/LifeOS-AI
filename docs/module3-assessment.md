@@ -29,7 +29,7 @@ Module 2 Phase 2 already shipped a working Finance agent. Module 3 **extends** i
 | G7 | No statement ingestion at all (upload, storage, parsing, review, import, rollback) | Phase 5 |
 | G8 | No insights engine; goals lack update, contributions, completion, monthly estimate | Phase 6 |
 | G9 | No Finance workspace in the frontend and no chart library | Phase 7 (done: `/finance`, hand-written SVG charts, 7 tabs) |
-| G10 | **LangSmith tracing is not implemented anywhere** (Module 2 Phase 6 was never done) | Phase 9 |
+| G10 | LangSmith tracing was not implemented | Phase 9 (done: off by default, env-driven, startup status, privacy note; `docs/module3-security.md`) |
 | G11 | Phase 2's `GENERATE_EXPENSE_REPORT` overlaps with the new analytics | Kept for compatibility; documented overlap |
 
 ## 3. Architecture decisions

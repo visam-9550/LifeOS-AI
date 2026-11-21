@@ -62,3 +62,12 @@ def test_redaction_removes_keys_and_connection_strings():
 def test_title_cleanup():
     assert clean_title('  "Understanding LangGraph Conditional Edges."  ') == "Understanding LangGraph Conditional Edges"
     assert len(clean_title("word " * 100)) <= 80
+
+
+def test_tracing_is_off_by_default_and_flags_a_missing_key():
+    from app.core.tracing import tracing_status
+    assert tracing_status({}).enabled is False
+    half = tracing_status({"LANGSMITH_TRACING": "true"})
+    assert half.enabled is False and "LANGSMITH_API_KEY" in (half.problem or "")
+    on = tracing_status({"LANGSMITH_TRACING": "true", "LANGSMITH_API_KEY": "k", "LANGSMITH_PROJECT": "lifeos"})
+    assert on.enabled and on.project == "lifeos" and on.problem is None

@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from app.api.v1 import assistant, auth, conversations, executions, finance, finance_analytics, learning, memories, planner, statements, users
 from app.core.config import Settings, get_settings
 from app.core.database import Database, create_database
+from app.core.tracing import tracing_status
 from app.core.errors import error_body, register_exception_handlers
 from app.core.logging import configure_logging
 from app.dependencies.container import build_container
@@ -46,6 +47,11 @@ def create_app(settings: Settings | None = None, *, db: Database | None = None, 
         if not settings.llm_configured:
             logger.warning("LLM provider '%s' has no API key: AI endpoints will return llm_not_configured.",
                            settings.llm_provider)
+        tracing = tracing_status()
+        if tracing.problem:
+            logger.warning(tracing.problem)
+        elif tracing.enabled:
+            logger.warning("LangSmith tracing is ON (project '%s'): prompts, including financial data, are sent to LangSmith.", tracing.project)
         container = build_container(settings, database, llm)
         app.state.container = container
         yield
