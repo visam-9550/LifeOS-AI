@@ -101,6 +101,19 @@ class TransactionRepository:
         docs = await self._col.find({"user_id": user_id, "deleted_at": None}).sort("occurred_on", 1).limit(1).to_list(length=1)
         return docs[0]["occurred_on"] if docs else None
 
+    async def find_by_import_key(self, user_id: ObjectId, import_key: str) -> Transaction | None:
+        doc = await self._col.find_one({"user_id": user_id, "import_key": import_key})
+        return Transaction.model_validate(doc) if doc else None
+
+    async def rollback_import(self, user_id: ObjectId, statement_id: str) -> int:
+        """Soft-delete every live transaction created by a statement import and free its import keys so the rows could be
+        imported again. Returns how many transactions were rolled back. Nothing is hard-deleted."""
+        now = utcnow()
+        result = await self._col.update_many(
+            {"user_id": user_id, "source.statement_id": statement_id, "deleted_at": None},
+            {"$set": {"deleted_at": now, "updated_at": now, "import_key": None}})
+        return result.matched_count
+
     async def count_using_category(self, user_id: ObjectId, slug: str) -> int:
         """Live transactions that use `slug` as their category or subcategory."""
         base = {"user_id": user_id, "deleted_at": None}

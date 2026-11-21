@@ -20,3 +20,9 @@ def token_overlap(a: str, b: str) -> float:
     if not sa or not sb:
         return 0.0
     return len(sa & sb) / len(sa | sb)
+
+
+def is_duplicate_match(candidate_key: str, key: str) -> bool:
+    """Whether two descriptions (normalized keys) are close enough to call same-amount, same-day transactions duplicates:
+    equal keys, at least half the words in common, or neither has a description at all."""
+    return (bool(key) and candidate_key == key) or token_overlap(key, candidate_key) >= 0.5 or (not key and not candidate_key)

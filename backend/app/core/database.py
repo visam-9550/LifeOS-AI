@@ -35,6 +35,8 @@ class Database:
         self.savings_goals = db["savings_goals"]
         self.financial_categories = db["financial_categories"]
         self.category_rules = db["category_rules"]
+        self.financial_statements = db["financial_statements"]
+        self.statement_import_jobs = db["statement_import_jobs"]
         self.learning_goals = db["learning_goals"]
         self.learning_progress = db["learning_progress"]
         self.memories = db["memories"]
@@ -99,6 +101,10 @@ class Database:
         await self.savings_goals.create_index([(u, asc), ("created_at", desc)], name="user_created")
         await self.financial_categories.create_index([(u, asc), ("slug", asc)], unique=True, name="uniq_user_category")
         await self.category_rules.create_index([(u, asc), ("pattern_key", asc)], unique=True, name="uniq_user_rule")
+        await self.financial_statements.create_index([(u, asc), ("created_at", desc)], name="user_created")
+        await self.financial_statements.create_index([(u, asc), ("sha256", asc)], name="user_sha")
+        # One parsed-rows document per statement: extracting twice (or racing) cannot produce two sets of rows.
+        await self.statement_import_jobs.create_index([(u, asc), ("statement_id", asc)], unique=True, name="uniq_job_per_statement")
         await self.learning_goals.create_index([(u, asc), ("status", asc), ("created_at", desc)], name="user_status_created")
         await self.learning_progress.create_index([(u, asc), ("goal_id", asc), ("created_at", desc)], name="user_goal_created")
         await self.memories.create_index([(u, asc), ("deleted_at", asc), ("category", asc)], name="user_deleted_category")

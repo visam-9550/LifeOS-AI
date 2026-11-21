@@ -110,7 +110,7 @@ New agent actions: `CREATE_CATEGORY`, `LIST_CATEGORIES`, `GET_SPENDING_SUMMARY`,
 | 2 Categorization | Done | Taxonomy in code; user categories/subcategories; order: stated > learned > keyword rule > optional LLM (closed list, cleaned description only, thresholded) > ask. Corrections teach future rules only. |
 | 3 Budgets | Done | `BudgetService`; thresholds, active flag, PATCH, subcategory scope, history across periods, "no records" vs "spent nothing". |
 | 4 Analytics | Done | Summary, trends, category breakdown, recurring detection; frozen-clock tests; no LLM in any amount. Agent actions: `GET_SPENDING_SUMMARY`, `GET_SPENDING_TRENDS`, `GET_CATEGORY_BREAKDOWN`, `DETECT_RECURRING`. |
-| 5 Statements | Waiting on decisions in section 7 | |
+| 5 Statements | Done (CSV only) | Upload validation by content, private storage, parser registry, extraction with per-row issues, review, idempotent import, rollback. See `docs/module3-statements.md`. Excel/PDF/OCR not built (section 7 defaults). |
 | 6 Insights and goals | Not started | |
 | 7 Frontend | Not started (chart approach pending) | |
 | 8 Integration | Not started | |

@@ -58,6 +58,11 @@ class Settings(BaseSettings):
     tool_retry_backoff_seconds: float = Field(default=0.5, ge=0)
     rate_limit_execution_per_minute: int = 30
 
+    # --- Module 3: statement uploads ---
+    statement_storage_dir: str = "data/statements"  # outside any web root; mount a volume here in production
+    statement_max_bytes: int = Field(default=5 * 1024 * 1024, ge=1024)
+    statement_max_rows: int = Field(default=5000, ge=1, le=20000)
+
     @property
     def disabled_agent_set(self) -> set[str]:
         return {a.strip().upper() for a in self.disabled_agents.split(",") if a.strip()}

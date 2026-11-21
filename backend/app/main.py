@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.v1 import assistant, auth, conversations, executions, finance, finance_analytics, learning, memories, planner, users
+from app.api.v1 import assistant, auth, conversations, executions, finance, finance_analytics, learning, memories, planner, statements, users
 from app.core.config import Settings, get_settings
 from app.core.database import Database, create_database
 from app.core.errors import error_body, register_exception_handlers
@@ -61,10 +61,12 @@ def create_app(settings: Settings | None = None, *, db: Database | None = None, 
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=True,
                        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
                        allow_headers=["Content-Type", "X-CSRF-Token"])
-    app.add_middleware(RequestSizeLimitMiddleware, max_bytes=settings.max_request_bytes)
+    # Statement upload is the only route allowed a large body (file + multipart overhead); everything else keeps the small limit.
+    app.add_middleware(RequestSizeLimitMiddleware, max_bytes=settings.max_request_bytes,
+                       overrides={"/api/v1/finance/statements": settings.statement_max_bytes + 64 * 1024})
     app.add_middleware(RequestContextMiddleware)
 
-    for module in (auth, users, conversations, assistant, executions, planner, finance, finance_analytics, memories, learning):
+    for module in (auth, users, conversations, assistant, executions, planner, finance, finance_analytics, statements, memories, learning):
         app.include_router(module.router, prefix="/api/v1")
 
     @app.get("/health", tags=["health"])

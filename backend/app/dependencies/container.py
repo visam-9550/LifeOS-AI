@@ -18,6 +18,7 @@ from app.repositories.category_repository import CategoryRepository, CategoryRul
 from app.repositories.finance_repository import BudgetRepository, SavingsGoalRepository, TransactionRepository
 from app.repositories.learning_repository import LearningGoalRepository, LearningProgressRepository
 from app.repositories.memory_repository import MemoryRepository
+from app.repositories.statement_repository import ImportJobRepository, StatementRepository
 from app.repositories.planner_repository import ReminderRepository, TaskRepository
 from app.repositories.session_repository import SessionRepository
 from app.repositories.tool_log_repository import ToolLogRepository
@@ -39,10 +40,13 @@ from app.services.memory_service import MemoryService
 from app.services.permission_service import PermissionService
 from app.services.planner_service import PlannerService
 from app.services.recurring_service import RecurringService
+from app.services.statement_service import StatementService
 from app.services.planning_service import PlanningService
 from app.services.title_service import TitleService
 from app.schemas.intent import Intent
 from app.services.user_service import UserService
+from app.statements import default_registry
+from app.storage import LocalFileStore
 from app.tools import register_default_tools
 from app.tools.executor import ToolExecutor
 from app.tools.providers import NoProvidersConnected, ProviderStatus
@@ -72,6 +76,7 @@ class Container:
     budget_service: BudgetService
     analytics_service: AnalyticsService
     recurring_service: RecurringService
+    statement_service: StatementService
     memory_service: MemoryService
     learning_service: LearningService
 
@@ -98,11 +103,15 @@ def build_container(settings: Settings, db: Database, llm: LLMProvider | None = 
     budget_service = BudgetService(BudgetRepository(db), transactions_repo, categorization)
     analytics_service = AnalyticsService(transactions_repo, categorization)
     recurring_service = RecurringService(transactions_repo)
+    statement_service = StatementService(
+        settings=settings, statements=StatementRepository(db), jobs=ImportJobRepository(db), transactions=transactions_repo,
+        categorization=categorization, files=LocalFileStore(settings.statement_storage_dir), parsers=default_registry())
     memory_service = MemoryService(MemoryRepository(db))
     learning_service = LearningService(LearningGoalRepository(db), LearningProgressRepository(db), LearningContentGenerator(llm))
     register_default_tools(tools, planner=planner_service, finance=finance_service, memory=memory_service,
                            learning=learning_service, categorization=categorization,
-                           budgets=budget_service, analytics=analytics_service, recurring=recurring_service)
+                           budgets=budget_service, analytics=analytics_service, recurring=recurring_service,
+                           statements=statement_service)
     agents = AgentRegistry(settings, tools)
     providers = providers or NoProvidersConnected()
     executions_repo, confirmations = ExecutionRepository(db), ConfirmationRepository(db)
@@ -129,5 +138,5 @@ def build_container(settings: Settings, db: Database, llm: LLMProvider | None = 
                      assistant_service=assistant, title_service=titles, tools=tools, agents=agents,
                      execution_service=execution_service, planner_service=planner_service,
                      finance_service=finance_service, categorization_service=categorization, budget_service=budget_service, analytics_service=analytics_service,
-                     recurring_service=recurring_service, memory_service=memory_service,
+                     recurring_service=recurring_service, statement_service=statement_service, memory_service=memory_service,
                      learning_service=learning_service)

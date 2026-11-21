@@ -32,17 +32,20 @@ class RequestContextMiddleware:
 
 
 class RequestSizeLimitMiddleware:
-    """Rejects bodies above `max_bytes` — by Content-Length up front and by counting streamed bytes."""
+    """Rejects bodies above `max_bytes` — by Content-Length up front and by counting streamed bytes.
+    `overrides` raises the limit for specific exact paths (e.g. file upload) without relaxing it anywhere else."""
 
-    def __init__(self, app: ASGIApp, max_bytes: int) -> None:
+    def __init__(self, app: ASGIApp, max_bytes: int, overrides: dict[str, int] | None = None) -> None:
         self.app = app
         self.max_bytes = max_bytes
+        self.overrides = overrides or {}
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
+        limit = self.overrides.get(scope.get("path", ""), self.max_bytes)
         declared = dict(scope["headers"]).get(b"content-length")
-        if declared and declared.isdigit() and int(declared) > self.max_bytes:
+        if declared and declared.isdigit() and int(declared) > limit:
             return await self._reject(send)
 
         received = 0
@@ -53,7 +56,7 @@ class RequestSizeLimitMiddleware:
             message = await receive()
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
-                if received > self.max_bytes:
+                if received > limit:
                     too_large = True
                     return {"type": "http.request", "body": b"", "more_body": False}
             return message

@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from app.services.memory_service import MemoryService
     from app.services.planner_service import PlannerService
     from app.services.recurring_service import RecurringService
+    from app.services.statement_service import StatementService
 
 
 def register_default_tools(registry: ToolRegistry, *, planner: "PlannerService | None" = None,
@@ -23,14 +24,15 @@ def register_default_tools(registry: ToolRegistry, *, planner: "PlannerService |
                            memory: "MemoryService | None" = None,
                            categorization: "CategorizationService | None" = None,
                            budgets: "BudgetService | None" = None,
-                           analytics: "AnalyticsService | None" = None, recurring: "RecurringService | None" = None) -> None:
+                           analytics: "AnalyticsService | None" = None, recurring: "RecurringService | None" = None,
+                           statements: "StatementService | None" = None) -> None:
     if planner is not None:
         from app.tools.planner import register as register_planner
         register_planner(registry, planner)
     if finance is not None:
         from app.tools.finance import register as register_finance
-        assert all((categorization, budgets, analytics, recurring)), "the finance tools need categorization, budgets and analytics"
-        register_finance(registry, finance, categorization, budgets, analytics, recurring)
+        assert all((categorization, budgets, analytics, recurring, statements)), "the finance tools need their services"
+        register_finance(registry, finance, categorization, budgets, analytics, recurring, statements)
     if learning is not None:
         from app.tools.learning import register as register_learning
         register_learning(registry, learning)

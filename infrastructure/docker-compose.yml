@@ -26,6 +26,8 @@ services:
       MONGODB_URL: mongodb://mongo:27017
       FRONTEND_ORIGIN: http://localhost:3000
       SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY (>=32 chars) in backend/.env or your shell}
+    volumes:
+      - statements-data:/app/data/statements   # uploaded statement files (private, never served by the web server)
     depends_on:
       mongo:
         condition: service_healthy
@@ -45,3 +47,4 @@ services:
 
 volumes:
   mongo-data:
+  statements-data:

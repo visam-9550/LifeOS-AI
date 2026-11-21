@@ -9,7 +9,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 
 # Run as an unprivileged user
-RUN useradd --create-home --uid 10001 lifeos
+RUN useradd --create-home --uid 10001 lifeos \
+ && mkdir -p /app/data/statements && chown -R lifeos /app/data
 USER lifeos
 
 EXPOSE 8000

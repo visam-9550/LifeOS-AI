@@ -135,8 +135,9 @@ class CategorizationService:
             f"I am not sure which category fits '{(description or '').strip()[:60]}'. Which one is it? Options include: {shown}.",
             details=[{"slug": o.slug, "name": o.name} for o in options])
 
-    async def suggest(self, user_id: ObjectId, key: str, kind: str) -> Suggestion | None:
-        """Best category for a normalized description key, or None if nothing is confident enough. Never persists."""
+    async def suggest(self, user_id: ObjectId, key: str, kind: str, *, allow_llm: bool = True) -> Suggestion | None:
+        """Best category for a normalized description key, or None if nothing is confident enough. Never persists.
+        `allow_llm=False` limits it to the user's learned rules and the built-in keyword rules (no model call)."""
         if not key:
             return None
         tokens = key.split()
@@ -144,7 +145,7 @@ class CategorizationService:
             return learned
         if (rule := self._keyword_rule(tokens, kind)):
             return rule
-        return await self._llm_suggestion(user_id, key, kind)
+        return await self._llm_suggestion(user_id, key, kind) if allow_llm else None
 
     async def _learned(self, user_id: ObjectId, tokens: list[str], kind: str) -> Suggestion | None:
         matches = []

@@ -13,7 +13,7 @@ from app.services.categorization_service import CategorizationService
 from app.repositories.finance_repository import SavingsGoalRepository, TransactionRepository
 from app.schemas import finance as f
 from app.services.refs import choose_one, is_object_id
-from app.utils.finance_text import description_key, token_overlap
+from app.utils.finance_text import description_key, is_duplicate_match
 from app.utils.money import fmt
 from app.utils.periods import local_today, period_bounds, previous_bounds
 from app.utils.time import utcnow
@@ -81,8 +81,7 @@ class FinanceService:
         for candidate in await self._tx.near(user_id, type=kind, currency=currency, start=window[0], end=window[1]):
             if candidate.id == exclude or candidate.amount != amount:
                 continue
-            if ((key and candidate.description_key == key) or token_overlap(key, candidate.description_key) >= 0.5
-                    or (not key and not candidate.description_key)):
+            if is_duplicate_match(candidate.description_key, key):
                 out.append(candidate)
         return out
 

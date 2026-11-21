@@ -1,6 +1,7 @@
 """Finance tools: thin adapters from the framework to FinanceService. Results state what was recorded, never estimates."""
 from app.schemas import analytics as an
 from app.schemas import categories as cat
+from app.schemas import statements as st
 from app.schemas import finance as f
 from app.schemas.execution import PermissionCategory as Cat
 from app.schemas.intent import Intent
@@ -9,6 +10,7 @@ from app.services.budget_service import BudgetService
 from app.services.categorization_service import CategorizationService
 from app.services.finance_service import FinanceService
 from app.services.recurring_service import RecurringService
+from app.services.statement_service import StatementService
 from app.tools.registry import ToolContext, ToolRegistry, ToolSpec
 from app.utils.money import fmt
 
@@ -86,6 +88,19 @@ def _recurring_text(o: an.RecurringOut) -> str:
     return "\n".join(lines) + _notes(o.notes)
 
 
+def _statement_text(o: st.StatementOut) -> str:
+    c = o.row_counts
+    next_step = {"uploaded": "It has been uploaded but not read yet: extract it in the Finance page.",
+                 "extracted": "Review the extracted rows in the Finance page, approve the ones you want, then import.",
+                 "in_review": "Finish reviewing in the Finance page, then import the approved rows.",
+                 "imported": "It has been imported.", "rolled_back": "It was imported and then rolled back.",
+                 "import_failed": "The import did not finish: run it again from the Finance page (nothing is duplicated).",
+                 "failed": "It could not be read.", "importing": "An import is running."}[o.status]
+    detail = (f" {c.total} row(s): {c.approved} approved, {c.pending} waiting, {c.duplicate} possible duplicate(s), {c.invalid} need fixing, "
+              f"{c.rejected} rejected, {c.imported} imported.") if c.total else ""
+    return f"'{o.filename}' ({o.currency}) is {o.status.replace('_', ' ')}.{detail} {next_step}" + (f" {o.error}" if o.error else "")
+
+
 def _history_text(o: f.BudgetHistoryOut) -> str:
     lines = [f"{o.budget.display}, last {len(o.periods)} period(s):"]
     for p in o.periods:
@@ -109,7 +124,8 @@ def _report_text(o: f.ReportOut) -> str:
 
 
 def register(registry: ToolRegistry, svc: FinanceService, categorization: CategorizationService,
-             budgets: BudgetService, analytics: AnalyticsService, recurring: RecurringService) -> None:
+             budgets: BudgetService, analytics: AnalyticsService, recurring: RecurringService,
+             statements: StatementService) -> None:
     F = Intent.FINANCE
 
     def provenance(ctx: ToolContext) -> dict:
@@ -174,6 +190,14 @@ def register(registry: ToolRegistry, svc: FinanceService, categorization: Catego
     async def detect_recurring(ctx: ToolContext, i: an.RecurringIn) -> an.RecurringOut:
         return await recurring.detect(ctx.user_id, ctx.timezone, i)
 
+    async def list_statements(ctx: ToolContext, i: st.StatementListIn) -> st.StatementListOut:
+        items, total = await statements.list_page(ctx.user_id, page=1, page_size=i.limit)
+        return st.StatementListOut(items=[st.StatementOut.from_model(x) for x in items], total=total, page=1, page_size=i.limit,
+                                   has_more=total > i.limit)
+
+    async def statement_status(ctx: ToolContext, i: st.StatementRefIn) -> st.StatementOut:
+        return st.StatementOut.from_model(await statements.resolve(ctx.user_id, i.statement))
+
     def money(i) -> str:
         return fmt(i.amount, i.currency)
 
@@ -225,6 +249,12 @@ def register(registry: ToolRegistry, svc: FinanceService, categorization: Catego
                  an.CategoriesIn, an.CategoriesOut, category_breakdown, Cat.READ, idempotency="read_only", render=_breakdown_text),
         ToolSpec("finance_detect_recurring", "DETECT_RECURRING", F, "Find recurring payments in the recorded transactions",
                  an.RecurringIn, an.RecurringOut, detect_recurring, Cat.READ, idempotency="read_only", render=_recurring_text),
+        ToolSpec("finance_list_statements", "LIST_STATEMENTS", F, "List uploaded bank statements and their import state",
+                 st.StatementListIn, st.StatementListOut, list_statements, Cat.READ, idempotency="read_only",
+                 render=lambda o: "You have not uploaded any statements." if not o.items else "Your statements:\n" + "\n".join(
+                     f"  - {_statement_text(x)}" for x in o.items)),
+        ToolSpec("finance_statement_status", "GET_STATEMENT_STATUS", F, "Show where an uploaded statement is in the review/import process",
+                 st.StatementRefIn, st.StatementOut, statement_status, Cat.READ, idempotency="read_only", render=_statement_text),
         ToolSpec("finance_expense_report", "GENERATE_EXPENSE_REPORT", F, "Daily, weekly or monthly spending report", f.ReportIn,
                  f.ReportOut, report, Cat.READ, idempotency="read_only", render=_report_text),
         ToolSpec("finance_create_savings_goal", "CREATE_SAVINGS_GOAL", F, "Create a savings goal", f.SavingsGoalIn,

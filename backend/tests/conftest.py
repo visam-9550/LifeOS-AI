@@ -1,4 +1,5 @@
 import os
+import tempfile
 import uuid
 
 os.environ.setdefault("SECRET_KEY", "test-secret-key-that-is-at-least-32-characters")
@@ -16,8 +17,11 @@ from tests.fakes.fake_mongo import FakeDatabase  # noqa: E402
 STRONG_PASSWORD = "Str0ng!Passw0rd"
 
 
+_STATEMENT_DIR = tempfile.mkdtemp(prefix="lifeos-test-statements-")
+
+
 def make_settings(**overrides) -> Settings:
-    base = dict(secret_key="test-secret-key-that-is-at-least-32-characters", app_env="test", rate_limit_enabled=False,
+    base = dict(statement_storage_dir=_STATEMENT_DIR, secret_key="test-secret-key-that-is-at-least-32-characters", app_env="test", rate_limit_enabled=False,
                 tool_retry_backoff_seconds=0.0)
     return Settings(_env_file=None, **{**base, **overrides})
 
