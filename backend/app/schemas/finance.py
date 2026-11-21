@@ -1,5 +1,6 @@
 """Finance inputs/outputs shared by the finance tools and the REST API. Money is Decimal; currencies are never converted."""
 from datetime import datetime
+import re
 from decimal import Decimal
 from typing import Annotated, Literal
 
@@ -147,16 +148,45 @@ class TransactionDeletedOut(BaseModel):
 
 
 # ---------------------------------------------------------------- budgets
+def _clean_thresholds(values: list[int]) -> list[int]:
+    return sorted(set(values))
+
+
+def _numbers_from_text(value):
+    """The planner supplies every field as text, so '90' or '80, 100' must work as well as [80, 100]."""
+    if isinstance(value, str):
+        found = re.findall(r"\d+", value)
+        return [int(n) for n in found] if found else value
+    return value
+
+
+Thresholds = Annotated[list[Annotated[int, Field(ge=1, le=200)]], BeforeValidator(_numbers_from_text),
+                       Field(min_length=1, max_length=5), AfterValidator(_clean_thresholds)]
+
+
 class BudgetIn(BaseModel):
-    category: Category
+    category: Category = Field(description="A category or subcategory, or 'overall' for all expenses combined")
     amount: Money
     currency: UpperCurrency
     period: Period = "monthly"
+    alert_thresholds: Thresholds = Field(default=[80, 100], description="Percent-used levels that trigger a warning")
 
 
-class BudgetUpdateIn(BaseModel):
+class BudgetPatch(BaseModel):
+    """Only the limit, warning levels and active state can change; a different category/currency/period is a new budget."""
+    amount: Money | None = None
+    alert_thresholds: Thresholds | None = None
+    active: bool | None = None
+
+    @model_validator(mode="after")
+    def _something_changes(self):
+        if self.amount is None and self.alert_thresholds is None and self.active is None:
+            raise ValueError("nothing to update")
+        return self
+
+
+class BudgetUpdateIn(BudgetPatch):
     category: Category
-    amount: Money
     currency: UpperCurrency | None = None
     period: Period = "monthly"
 
@@ -166,17 +196,27 @@ class BudgetStatusIn(BaseModel):
     period: Period = "monthly"
 
 
+class BudgetHistoryIn(BaseModel):
+    category: Category
+    currency: UpperCurrency | None = None
+    period: Period = "monthly"
+    periods: int = Field(default=6, ge=2, le=12, description="How many periods to compare, including the current one")
+
+
 class BudgetItem(BaseModel):
     id: str
     category: str
     period: Literal["weekly", "monthly"]
     currency: str
     limit: Fixed2
+    alert_thresholds: list[int] = Field(default_factory=lambda: [80, 100])
+    active: bool = True
     display: str
 
     @classmethod
     def from_model(cls, b: Budget) -> "BudgetItem":
         return cls(id=str(b.id), category=b.category, period=b.period, currency=b.currency, limit=b.amount,
+                   alert_thresholds=b.alert_thresholds, active=b.active,
                    display=f"{b.category} {b.period} budget {fmt(b.amount, b.currency)}")
 
 
@@ -186,13 +226,39 @@ class BudgetStatusItem(BaseModel):
     remaining: Fixed2
     percent_used: int
     over_budget: bool
+    alert_level: Literal["ok", "warning", "over"] = "ok"
+    crossed_thresholds: list[int] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    transactions_counted: int = 0  # 0 means nothing was recorded in this period: not the same as having spent nothing
+    truncated: bool = False  # more matching transactions existed than could be read: spent is then a lower bound
     period_start: str
     period_end: str
 
 
 class BudgetStatusOut(BaseModel):
     items: list[BudgetStatusItem]
-    note: str = "Spent counts only recorded expenses in the same category and currency. A budget is a plan, not a transaction."
+    note: str = "Spent counts only recorded, posted expenses in the same category and currency. A budget is a plan, not a transaction."
+
+
+class BudgetPeriodItem(BaseModel):
+    period_start: str
+    period_end: str
+    spent: Fixed2
+    limit: Fixed2
+    percent_used: int
+    over_budget: bool
+    transactions_counted: int
+    in_progress: bool
+    before_budget: bool = False  # the period ended before this budget was created: compared with today's limit, for context
+    change_vs_previous_percent: int | None = None  # spending change against the period before; None without a baseline
+
+
+class BudgetHistoryOut(BaseModel):
+    budget: BudgetItem
+    periods: list[BudgetPeriodItem]  # oldest first
+    truncated: bool = False
+    note: str = ("Every period is compared with the current limit. Periods before the budget existed are marked, and the "
+                 "current period is still in progress.")
 
 
 # ---------------------------------------------------------------- reports

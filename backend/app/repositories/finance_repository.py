@@ -48,12 +48,14 @@ class TransactionRepository:
         return [Transaction.model_validate(d) for d in docs]
 
     def _query(self, user_id: ObjectId, *, type: str | None, category: str | None, start: str | None,
-               end: str | None, currency: str | None = None) -> dict[str, Any]:
+               end: str | None, currency: str | None = None, subcategory: str | None = None) -> dict[str, Any]:
         query: dict[str, Any] = {"user_id": user_id, "deleted_at": None}
         if type and type != "all":
             query["type"] = type
         if category:
             query["category"] = category
+        if subcategory:
+            query["subcategory"] = subcategory
         if currency:
             query["currency"] = currency
         window: dict[str, Any] = {}
@@ -74,11 +76,12 @@ class TransactionRepository:
 
     async def scan(self, user_id: ObjectId, *, type: str | None = None, category: str | None = None,
                    start: str | None = None, end: str | None = None, currency: str | None = None,
-                   include_pending: bool = False) -> tuple[list[Transaction], bool]:
+                   include_pending: bool = False, subcategory: str | None = None) -> tuple[list[Transaction], bool]:
         """Every matching record for exact aggregation in Python Decimals, bounded by MAX_SCAN.
         Returns (rows, truncated): `truncated` is True when more records matched than were read, so callers can say so
         instead of silently under-counting. Pending (not yet posted) transactions are excluded unless asked for."""
-        query = self._query(user_id, type=type, category=category, start=start, end=end, currency=currency)
+        query = self._query(user_id, type=type, category=category, start=start, end=end, currency=currency,
+                            subcategory=subcategory)
         if not include_pending:
             query["status"] = {"$ne": "pending"}  # documents stored before status existed have no field: they count as posted
         docs = await self._col.find(query).sort("occurred_on", -1).limit(MAX_SCAN + 1).to_list(length=MAX_SCAN + 1)
@@ -127,19 +130,21 @@ class BudgetRepository:
     async def create(self, user_id: ObjectId, fields: dict[str, Any]) -> Budget | None:
         """None if a budget for the same category/currency/period already exists."""
         now = utcnow()
-        doc = {"user_id": user_id, "created_at": now, "updated_at": now, **_encode(fields)}
+        doc = {"user_id": user_id, "created_at": now, "updated_at": now, "active": True, **_encode(fields)}
         try:
             doc["_id"] = (await self._col.insert_one(doc)).inserted_id
         except DuplicateKeyError:
             return None
         return Budget.model_validate(doc)
 
-    async def find(self, user_id: ObjectId, *, category: str | None, period: str | None,
-                   currency: str | None = None) -> list[Budget]:
+    async def find(self, user_id: ObjectId, *, category: str | None, period: str | None, currency: str | None = None,
+                   include_inactive: bool = True) -> list[Budget]:
         query: dict[str, Any] = {"user_id": user_id}
         for key, value in (("category", category), ("period", period), ("currency", currency)):
             if value:
                 query[key] = value
+        if not include_inactive:
+            query["active"] = {"$ne": False}  # budgets stored before the flag existed are active
         docs = await self._col.find(query).sort("category", 1).limit(100).to_list(length=100)
         return [Budget.model_validate(d) for d in docs]
 
@@ -147,9 +152,9 @@ class BudgetRepository:
         doc = await self._col.find_one({"_id": budget_id, "user_id": user_id})
         return Budget.model_validate(doc) if doc else None
 
-    async def set_amount(self, user_id: ObjectId, budget_id: ObjectId, amount: Decimal) -> Budget | None:
+    async def patch(self, user_id: ObjectId, budget_id: ObjectId, fields: dict[str, Any]) -> Budget | None:
         result = await self._col.update_one({"_id": budget_id, "user_id": user_id},
-                                            {"$set": {"amount": to_db(amount), "updated_at": utcnow()}})
+                                            {"$set": {**_encode(fields), "updated_at": utcnow()}})
         return await self.get(user_id, budget_id) if result.matched_count else None
 
 

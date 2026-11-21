@@ -8,37 +8,17 @@ from bson import ObjectId
 
 from app.core.errors import PossibleDuplicateError, RecordNotFoundError, ToolValidationError
 from app.core.logging import audit
-from app.models.finance import Budget, SavingsGoal, Transaction
+from app.models.finance import SavingsGoal, Transaction
 from app.services.categorization_service import CategorizationService
-from app.repositories.finance_repository import BudgetRepository, SavingsGoalRepository, TransactionRepository
+from app.repositories.finance_repository import SavingsGoalRepository, TransactionRepository
 from app.schemas import finance as f
 from app.services.refs import choose_one, is_object_id
 from app.utils.finance_text import description_key, token_overlap
 from app.utils.money import fmt
-from app.utils.recurrence import get_zone
+from app.utils.periods import local_today, period_bounds, previous_bounds
 from app.utils.time import utcnow
 
 OVERALL = "overall"
-
-
-def local_today(tz: str) -> date:
-    return utcnow().astimezone(get_zone(tz)).date()
-
-
-def period_bounds(period: str, today: date) -> tuple[date, date]:
-    """Inclusive local-date range of the period containing `today`."""
-    if period == "daily":
-        return today, today
-    if period == "weekly":
-        start = today - timedelta(days=today.weekday())
-        return start, start + timedelta(days=6)
-    first = today.replace(day=1)
-    next_month = (first + timedelta(days=32)).replace(day=1)
-    return first, next_month - timedelta(days=1)
-
-
-def previous_bounds(period: str, start: date) -> tuple[date, date]:
-    return period_bounds(period, start - timedelta(days=1))
 
 
 def _date_of(value: str | None, tz: str) -> str:
@@ -47,10 +27,9 @@ def _date_of(value: str | None, tz: str) -> str:
 
 
 class FinanceService:
-    def __init__(self, transactions: TransactionRepository, budgets: BudgetRepository,
-                 goals: SavingsGoalRepository, categorization: CategorizationService) -> None:
+    def __init__(self, transactions: TransactionRepository, goals: SavingsGoalRepository,
+                 categorization: CategorizationService) -> None:
         self._tx = transactions
-        self._budgets = budgets
         self._goals = goals
         self._cat = categorization
 
@@ -126,8 +105,8 @@ class FinanceService:
             changes["description_key"] = description_key(changes["description"])
         corrected: tuple[str, str | None] | None = None
         if patch.category is not None:
-            slug, recognized = await self._cat.resolve(user_id, patch.category)
-            sub = await self._cat.resolve_sub(user_id, slug, patch.subcategory)
+            slug, implied_sub, recognized = await self._cat.resolve_full(user_id, patch.category)
+            sub = await self._cat.resolve_sub(user_id, slug, patch.subcategory) if patch.subcategory else implied_sub
             changes.update(category=slug, subcategory=sub, category_source="user", category_confidence=1.0,
                            category_recognized=recognized)
             if slug != current.category or sub != current.subcategory:
@@ -182,39 +161,6 @@ class FinanceService:
                 totals[t.currency][0 if t.type == "income" else 1] += t.amount
         return (matches[:data.limit], len(matches),
                 [f.CurrencyTotals(currency=c, income=v[0], expense=v[1]) for c, v in sorted(totals.items())], truncated)
-
-    # ------------------------------------------------------------------ budgets
-    async def create_budget(self, user_id: ObjectId, data: f.BudgetIn) -> Budget:
-        created = await self._budgets.create(user_id, {"category": await self._slug(user_id, data.category),
-                                                       "currency": data.currency, "period": data.period, "amount": data.amount})
-        if created is None:
-            raise ToolValidationError(f"A {data.period} {data.currency} budget for '{data.category}' already exists. Update it instead.")
-        return created
-
-    async def update_budget(self, user_id: ObjectId, data: f.BudgetUpdateIn) -> Budget:
-        found = await self._budgets.find(user_id, category=await self._slug(user_id, data.category), period=data.period, currency=data.currency)
-        budget = choose_one(found, data.category, "budget", lambda b: f"{b.category} ({b.currency})")
-        updated = await self._budgets.set_amount(user_id, budget.id, data.amount)
-        assert updated is not None
-        return updated
-
-    async def budget_status(self, user_id: ObjectId, tz: str, data: f.BudgetStatusIn) -> list[f.BudgetStatusItem]:
-        budgets = await self._budgets.find(user_id, category=await self._slug(user_id, data.category) if data.category else None,
-                                           period=data.period)
-        start, end = period_bounds("weekly" if data.period == "weekly" else "monthly", local_today(tz))
-        out = []
-        for b in budgets:
-            spent_rows = await self._tx.all_in_range(user_id, type="expense", category=None if b.category == OVERALL else b.category,
-                                                     start=start.isoformat(), end=end.isoformat(), currency=b.currency)
-            spent = sum((t.amount for t in spent_rows), Decimal(0))
-            out.append(f.BudgetStatusItem(
-                budget=f.BudgetItem.from_model(b), spent=spent, remaining=b.amount - spent,
-                percent_used=int(spent / b.amount * 100), over_budget=spent > b.amount,
-                period_start=start.isoformat(), period_end=end.isoformat()))
-        return out
-
-    async def list_budgets(self, user_id: ObjectId) -> list[Budget]:
-        return await self._budgets.find(user_id, category=None, period=None)
 
     # ------------------------------------------------------------------ reports
     async def report(self, user_id: ObjectId, tz: str, data: f.ReportIn) -> f.ReportOut:

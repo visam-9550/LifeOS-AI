@@ -43,8 +43,11 @@ class Budget(MongoModel):
     user_id: PyObjectId
     category: str  # "overall" = all expense categories combined
     currency: str
-    period: Literal["weekly", "monthly"]
+    period: Literal["weekly", "monthly"]  # a budget repeats every period; there is nothing to renew
     amount: Money
+    alert_thresholds: list[int] = Field(default_factory=lambda: [80, 100])  # percent used at which warnings start
+    active: bool = True  # an inactive budget is kept but ignored by status and warnings
+    effective_from: str | None = None  # first local date the budget applies to (start of the period it was created in)
     created_at: datetime
     updated_at: datetime
 

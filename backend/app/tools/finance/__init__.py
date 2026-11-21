@@ -3,6 +3,7 @@ from app.schemas import categories as cat
 from app.schemas import finance as f
 from app.schemas.execution import PermissionCategory as Cat
 from app.schemas.intent import Intent
+from app.services.budget_service import BudgetService
 from app.services.categorization_service import CategorizationService
 from app.services.finance_service import FinanceService
 from app.tools.registry import ToolContext, ToolRegistry, ToolSpec
@@ -15,8 +16,22 @@ def _tx_line(o: f.TransactionItem) -> str:
 
 def _status_line(i: f.BudgetStatusItem) -> str:
     flag = " - OVER BUDGET" if i.over_budget else ""
-    return (f"{i.budget.category} ({i.period_start} to {i.period_end}): spent {fmt(i.spent, i.budget.currency)} of "
-            f"{fmt(i.budget.limit, i.budget.currency)} ({i.percent_used}%), remaining {fmt(i.remaining, i.budget.currency)}{flag}")
+    none = " (no transactions recorded in this period yet)" if i.transactions_counted == 0 else ""
+    text = (f"{i.budget.category} ({i.period_start} to {i.period_end}): spent {fmt(i.spent, i.budget.currency)} of "
+            f"{fmt(i.budget.limit, i.budget.currency)} ({i.percent_used}%), remaining {fmt(i.remaining, i.budget.currency)}{flag}{none}")
+    extra = "".join(f"\n  ! {w}" for w in i.warnings) + ("\n  Note: more transactions exist than could be read, so spent is at least this much." if i.truncated else "")
+    return text + extra
+
+
+def _history_text(o: f.BudgetHistoryOut) -> str:
+    lines = [f"{o.budget.display}, last {len(o.periods)} period(s):"]
+    for p in o.periods:
+        change = "" if p.change_vs_previous_percent is None else f", {p.change_vs_previous_percent:+d}% vs the period before"
+        state = " (in progress)" if p.in_progress else (" (before this budget existed)" if p.before_budget else "")
+        none = " (no transactions recorded)" if p.transactions_counted == 0 else ""
+        lines.append(f"  {p.period_start} to {p.period_end}: spent {fmt(p.spent, o.budget.currency)}, {p.percent_used}% of the limit"
+                     f"{' - OVER' if p.over_budget else ''}{change}{state}{none}")
+    return "\n".join(lines)
 
 
 def _report_text(o: f.ReportOut) -> str:
@@ -30,7 +45,8 @@ def _report_text(o: f.ReportOut) -> str:
     return "\n".join(lines)
 
 
-def register(registry: ToolRegistry, svc: FinanceService, categorization: CategorizationService) -> None:
+def register(registry: ToolRegistry, svc: FinanceService, categorization: CategorizationService,
+             budgets: BudgetService) -> None:
     F = Intent.FINANCE
 
     def provenance(ctx: ToolContext) -> dict:
@@ -56,13 +72,16 @@ def register(registry: ToolRegistry, svc: FinanceService, categorization: Catego
                                     truncated=truncated)
 
     async def create_budget(ctx: ToolContext, i: f.BudgetIn) -> f.BudgetItem:
-        return f.BudgetItem.from_model(await svc.create_budget(ctx.user_id, i))
+        return f.BudgetItem.from_model(await budgets.create(ctx.user_id, ctx.timezone, i))
 
     async def update_budget(ctx: ToolContext, i: f.BudgetUpdateIn) -> f.BudgetItem:
-        return f.BudgetItem.from_model(await svc.update_budget(ctx.user_id, i))
+        return f.BudgetItem.from_model(await budgets.update_by_ref(ctx.user_id, i))
 
     async def budget_status(ctx: ToolContext, i: f.BudgetStatusIn) -> f.BudgetStatusOut:
-        return f.BudgetStatusOut(items=await svc.budget_status(ctx.user_id, ctx.timezone, i))
+        return f.BudgetStatusOut(items=await budgets.status(ctx.user_id, ctx.timezone, i))
+
+    async def budget_history(ctx: ToolContext, i: f.BudgetHistoryIn) -> f.BudgetHistoryOut:
+        return await budgets.history(ctx.user_id, ctx.timezone, i)
 
     async def report(ctx: ToolContext, i: f.ReportIn) -> f.ReportOut:
         return await svc.report(ctx.user_id, ctx.timezone, i)
@@ -108,15 +127,20 @@ def register(registry: ToolRegistry, svc: FinanceService, categorization: Catego
                                    + ("\nNote: there are more records than could be read, so these totals are incomplete." if o.truncated else ""))),
         ToolSpec("finance_create_budget", "CREATE_BUDGET", F, "Create a spending limit (a plan, not a transaction)", f.BudgetIn,
                  f.BudgetItem, create_budget, Cat.INTERNAL_WRITE,
-                 render=lambda o: f"Created {o.display}. This is a spending limit, not a recorded expense.",
+                 render=lambda o: f"Created {o.display}, warning at {', '.join(f'{t}%' for t in o.alert_thresholds)}. "
+                 "This is a spending limit, not a recorded expense.",
                  describe=lambda i: f"Create {i.period} {i.category} budget of {money(i)}"),
-        ToolSpec("finance_update_budget", "UPDATE_BUDGET", F, "Change a budget's limit", f.BudgetUpdateIn, f.BudgetItem,
-                 update_budget, Cat.INTERNAL_WRITE, render=lambda o: f"Updated {o.display}.",
-                 describe=lambda i: f"Set the {i.period} {i.category} budget to {i.amount}" + (f" {i.currency}" if i.currency else "")),
+        ToolSpec("finance_update_budget", "UPDATE_BUDGET", F, "Change a budget's limit, warning levels or switch it on/off",
+                 f.BudgetUpdateIn, f.BudgetItem, update_budget, Cat.INTERNAL_WRITE,
+                 render=lambda o: f"Updated {o.display}" + ("" if o.active else " (switched off)") + ".",
+                 describe=lambda i: f"Update the {i.period} {i.category} budget"
+                 + (f" to {i.amount}" + (f" {i.currency}" if i.currency else "") if i.amount else "")),
         ToolSpec("finance_budget_status", "GET_BUDGET_STATUS", F, "Show spending against budgets this period", f.BudgetStatusIn,
                  f.BudgetStatusOut, budget_status, Cat.READ, idempotency="read_only",
                  render=lambda o: ("You have no matching budgets." if not o.items else
                                    "\n".join(_status_line(i) for i in o.items) + "\n" + o.note)),
+        ToolSpec("finance_budget_history", "GET_BUDGET_HISTORY", F, "Compare a budget's spending across recent periods",
+                 f.BudgetHistoryIn, f.BudgetHistoryOut, budget_history, Cat.READ, idempotency="read_only", render=_history_text),
         ToolSpec("finance_expense_report", "GENERATE_EXPENSE_REPORT", F, "Daily, weekly or monthly spending report", f.ReportIn,
                  f.ReportOut, report, Cat.READ, idempotency="read_only", render=_report_text),
         ToolSpec("finance_create_savings_goal", "CREATE_SAVINGS_GOAL", F, "Create a savings goal", f.SavingsGoalIn,

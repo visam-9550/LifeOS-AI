@@ -80,14 +80,38 @@ async def delete_transaction(transaction_id: str, user: User = Depends(current_u
 @router.post("/budgets", response_model=f.BudgetItem, status_code=201)
 async def create_budget(payload: f.BudgetIn, user: User = Depends(current_user),
                         container: Container = Depends(get_container)) -> f.BudgetItem:
-    return f.BudgetItem.from_model(await container.finance_service.create_budget(user.id, payload))
+    return f.BudgetItem.from_model(await container.budget_service.create(user.id, user.preferences.timezone, payload))
 
 
 @router.get("/budgets", response_model=f.BudgetStatusOut)
 async def budget_status(period: Literal["weekly", "monthly"] = "monthly", category: str | None = Query(None, max_length=60),
-                        user: User = Depends(current_user), container: Container = Depends(get_container)) -> f.BudgetStatusOut:
+                        include_inactive: bool = False, user: User = Depends(current_user),
+                        container: Container = Depends(get_container)) -> f.BudgetStatusOut:
     query = build(f.BudgetStatusIn, category=category, period=period)
-    return f.BudgetStatusOut(items=await container.finance_service.budget_status(user.id, user.preferences.timezone, query))
+    items = await container.budget_service.status(user.id, user.preferences.timezone, query, include_inactive=include_inactive)
+    return f.BudgetStatusOut(items=items)
+
+
+class BudgetNotFound(NotFoundError):
+    code, message = "budget_not_found", "Budget not found."
+
+
+@router.patch("/budgets/{budget_id}", response_model=f.BudgetItem)
+async def update_budget(budget_id: str, payload: f.BudgetPatch, user: User = Depends(current_user),
+                        container: Container = Depends(get_container)) -> f.BudgetItem:
+    oid = parse_object_id(budget_id)
+    if not await container.budget_service.get(user.id, oid):
+        raise BudgetNotFound()
+    return f.BudgetItem.from_model(await container.budget_service.update_by_id(user.id, oid, payload))
+
+
+@router.get("/budgets/{budget_id}/history", response_model=f.BudgetHistoryOut)
+async def budget_history(budget_id: str, periods: int = Query(6, ge=2, le=12), user: User = Depends(current_user),
+                         container: Container = Depends(get_container)) -> f.BudgetHistoryOut:
+    budget = await container.budget_service.get(user.id, parse_object_id(budget_id))
+    if not budget:
+        raise BudgetNotFound()
+    return await container.budget_service.history_for(user.id, user.preferences.timezone, budget, periods)
 
 
 @router.get("/reports", response_model=f.ReportOut)

@@ -80,6 +80,30 @@ class CategorizationService:
                 return mine.slug, True
         return norm, False
 
+    async def find_subcategory(self, user_id: ObjectId, text: str) -> tuple[str, str] | None:
+        """(parent category, subcategory slug) if `text` names a built-in or custom subcategory, else None."""
+        norm = _norm(text)
+        wanted = slugify(norm)
+        for system in SYSTEM_CATEGORIES:
+            for slug, name in system.subcategories:
+                if norm == _norm(name) or wanted == slug:
+                    return system.slug, slug
+        for mine in await self._categories.all(user_id):
+            if mine.parent_slug and (mine.slug == wanted or _norm(mine.name) == norm):
+                return mine.parent_slug, mine.slug
+        return None
+
+    async def resolve_full(self, user_id: ObjectId, text: str) -> tuple[str, str | None, bool]:
+        """(category, subcategory, recognized). A word that names a subcategory ('coffee') resolves to its parent category
+        plus that subcategory; unknown words are kept as typed and flagged."""
+        slug, recognized = await self.resolve(user_id, text)
+        if recognized:
+            return slug, None, True
+        found = await self.find_subcategory(user_id, text)
+        if found:
+            return found[0], found[1], True
+        return slug, None, False
+
     async def resolve_sub(self, user_id: ObjectId, category: str, text: str | None) -> str | None:
         if not text:
             return None
@@ -99,8 +123,9 @@ class CategorizationService:
     async def choose(self, user_id: ObjectId, *, kind: str, category: str | None, subcategory: str | None,
                      description: str | None) -> Choice:
         if category:
-            slug, recognized = await self.resolve(user_id, category)
-            return Choice(slug, await self.resolve_sub(user_id, slug, subcategory), "user", 1.0, recognized)
+            slug, implied_sub, recognized = await self.resolve_full(user_id, category)
+            sub = await self.resolve_sub(user_id, slug, subcategory) if subcategory else implied_sub
+            return Choice(slug, sub, "user", 1.0, recognized)
         suggestion = await self.suggest(user_id, description_key(description), kind)
         if suggestion:
             return Choice(suggestion.category, suggestion.subcategory, suggestion.source, suggestion.confidence, True)
