@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { LayoutDashboard, LogOut, Plus, Settings } from "lucide-react";
+import { LayoutDashboard, LogOut, Plus, Settings, Wallet } from "lucide-react";
 import { ConversationList } from "@/components/assistant/conversation-list";
 import { Brand } from "@/components/layout/brand";
 import { Button } from "@/components/ui/button";
@@ -39,6 +39,7 @@ export function AppSidebar({ activeConversationId, onNavigate }: Props) {
       <Separator />
       <div className="space-y-0.5 px-2">
         <Button asChild variant="ghost" className="w-full justify-start"><Link href="/dashboard" onClick={onNavigate}><LayoutDashboard />Dashboard</Link></Button>
+        <Button asChild variant="ghost" className="w-full justify-start"><Link href="/finance" onClick={onNavigate}><Wallet />Finance</Link></Button>
         <Button asChild variant="ghost" className="w-full justify-start"><Link href="/settings" onClick={onNavigate}><Settings />Settings</Link></Button>
       </div>
       <div className="flex items-center gap-2 px-3">

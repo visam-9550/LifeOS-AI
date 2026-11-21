@@ -57,7 +57,9 @@ function buildUrl(path: string, query?: RequestOptions["query"]): string {
 function doFetch(path: string, opts: RequestOptions): Promise<Response> {
   const method = (opts.method ?? "GET").toUpperCase();
   const headers: Record<string, string> = { Accept: "application/json", ...opts.headers };
-  if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+  // A FormData body (file upload) must NOT get a JSON content type: the browser sets the multipart boundary itself.
+  const isForm = typeof FormData !== "undefined" && opts.body instanceof FormData;
+  if (opts.body !== undefined && !isForm) headers["Content-Type"] = "application/json";
   if (UNSAFE.has(method) && !CSRF_EXEMPT.includes(path)) {
     const csrf = readCookie("csrf_token");
     if (csrf) headers["X-CSRF-Token"] = csrf;
@@ -66,7 +68,7 @@ function doFetch(path: string, opts: RequestOptions): Promise<Response> {
     method,
     headers,
     credentials: "same-origin",
-    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    body: opts.body === undefined ? undefined : isForm ? (opts.body as FormData) : JSON.stringify(opts.body),
     signal: opts.signal,
   });
 }

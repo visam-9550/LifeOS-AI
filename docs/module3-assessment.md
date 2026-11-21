@@ -28,7 +28,7 @@ Module 2 Phase 2 already shipped a working Finance agent. Module 3 **extends** i
 | G6 | No analytics service: summary, trends, MoM, savings rate, average daily spend, recurring detection; a silent 10,000-row scan cap | Phase 4 |
 | G7 | No statement ingestion at all (upload, storage, parsing, review, import, rollback) | Phase 5 |
 | G8 | No insights engine; goals lack update, contributions, completion, monthly estimate | Phase 6 |
-| G9 | No Finance workspace in the frontend and no chart library | Phase 7 |
+| G9 | No Finance workspace in the frontend and no chart library | Phase 7 (done: `/finance`, hand-written SVG charts, 7 tabs) |
 | G10 | **LangSmith tracing is not implemented anywhere** (Module 2 Phase 6 was never done) | Phase 9 |
 | G11 | Phase 2's `GENERATE_EXPENSE_REPORT` overlaps with the new analytics | Kept for compatibility; documented overlap |
 

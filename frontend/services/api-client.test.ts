@@ -88,3 +88,17 @@ describe("api client", () => {
     await expect(apiJson("/conversations/1", { method: "DELETE" })).resolves.toBeUndefined();
   });
 });
+
+describe("api client FormData", () => {
+  it("sends FormData as-is without forcing a JSON content type", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const body = new FormData();
+    body.set("file", new File(["a,b"], "s.csv", { type: "text/csv" }));
+    await apiJson("/finance/statements", { method: "POST", body });
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(init.body).toBe(body);
+    expect(new Headers(init.headers).get("Content-Type")).toBeNull();
+    vi.unstubAllGlobals();
+  });
+});

@@ -80,3 +80,28 @@
   body { @apply bg-background text-foreground antialiased; font-family: var(--font-sans); }
   button:not(:disabled), [role="button"]:not([aria-disabled="true"]) { cursor: pointer; }
 }
+
+/* Chart colours (Finance workspace). Validated with the dataviz palette script in both modes: income/expense blue+orange
+   (worst colour-blind separation dE 24.7 light / 26.8 dark, target >= 8). Status colours are reserved for warnings and are
+   always paired with an icon and a text label. */
+:root {
+  --viz-income: #2a78d6;
+  --viz-expense: #eb6834;
+  --viz-single: #2a78d6;
+  --viz-grid: #e1e0d9;
+  --viz-axis: #c3c2b7;
+  --viz-muted: #898781;
+  --viz-track: #ececea;
+  --viz-warning: #fab219;
+  --viz-critical: #d03b3b;
+  --viz-good: #0ca30c;
+}
+.dark {
+  --viz-income: #3987e5;
+  --viz-expense: #d95926;
+  --viz-single: #3987e5;
+  --viz-grid: #2c2c2a;
+  --viz-axis: #383835;
+  --viz-muted: #898781;
+  --viz-track: #333331;
+}
