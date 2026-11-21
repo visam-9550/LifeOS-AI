@@ -9,6 +9,7 @@ from bson import ObjectId
 from app.core.errors import PossibleDuplicateError, RecordNotFoundError, ToolValidationError
 from app.core.logging import audit
 from app.models.finance import Budget, SavingsGoal, Transaction
+from app.services.categorization_service import CategorizationService
 from app.repositories.finance_repository import BudgetRepository, SavingsGoalRepository, TransactionRepository
 from app.schemas import finance as f
 from app.services.refs import choose_one, is_object_id
@@ -17,15 +18,7 @@ from app.utils.money import fmt
 from app.utils.recurrence import get_zone
 from app.utils.time import utcnow
 
-# Small, deterministic alias table so "grocery" and "groceries" land in one category. Everything else is kept as written.
-CATEGORY_ALIASES = {"grocery": "groceries", "restaurant": "dining", "restaurants": "dining", "eating out": "dining",
-                    "petrol": "fuel", "gas": "fuel", "diesel": "fuel"}
 OVERALL = "overall"
-
-
-def normalize_category(value: str) -> str:
-    key = " ".join(value.lower().split())
-    return CATEGORY_ALIASES.get(key, key)
 
 
 def local_today(tz: str) -> date:
@@ -55,10 +48,17 @@ def _date_of(value: str | None, tz: str) -> str:
 
 class FinanceService:
     def __init__(self, transactions: TransactionRepository, budgets: BudgetRepository,
-                 goals: SavingsGoalRepository) -> None:
+                 goals: SavingsGoalRepository, categorization: CategorizationService) -> None:
         self._tx = transactions
         self._budgets = budgets
         self._goals = goals
+        self._cat = categorization
+
+    async def _slug(self, user_id: ObjectId, text: str) -> str:
+        """Canonical category slug for what the user typed (their own unrecognised words are kept as typed)."""
+        if " ".join(text.lower().split()) == OVERALL:
+            return OVERALL
+        return (await self._cat.resolve(user_id, text))[0]
 
     # ------------------------------------------------------------------ transactions
     async def record(self, user_id: ObjectId, tz: str, kind: str, data: f.TransactionIn, *,
@@ -80,9 +80,12 @@ class FinanceService:
                     f"{first.occurred_on}{label}. If it is a separate one, tell me and I will record it anyway.",
                     details=[{"id": str(d.id), "date": d.occurred_on, "amount": fmt(d.amount, d.currency),
                               "description": d.description or ""} for d in duplicates[:5]])
+        choice = await self._cat.choose(user_id, kind=kind, category=data.category, subcategory=data.subcategory,
+                                        description=description)
         created = await self._tx.create(user_id, {
-            "type": kind, "amount": data.amount, "currency": data.currency, "category": normalize_category(data.category),
-            "category_source": "user", "category_confidence": 1.0, "description": description, "description_key": key,
+            "type": kind, "amount": data.amount, "currency": data.currency, "category": choice.category,
+            "subcategory": choice.subcategory, "category_source": choice.source, "category_confidence": choice.confidence,
+            "category_recognized": choice.recognized, "description": description, "description_key": key,
             "notes": " ".join(data.notes.split()) if data.notes else None, "occurred_on": occurred_on, "timezone": tz,
             "status": data.status, "source": source or {"type": "manual"}})
         audit("finance_transaction_created", user_id=str(user_id), transaction_id=str(created.id),
@@ -118,11 +121,19 @@ class FinanceService:
             if patch.amount is None:  # changing only the currency would silently re-label money, not convert it
                 raise ToolValidationError("To change the currency, also give the amount in the new currency. I never convert currencies.")
             changes["currency"] = patch.currency
-        if patch.category is not None:
-            changes.update(category=normalize_category(patch.category), category_source="user", category_confidence=1.0)
         if patch.description is not None:
             changes["description"] = " ".join(patch.description.split())
             changes["description_key"] = description_key(changes["description"])
+        corrected: tuple[str, str | None] | None = None
+        if patch.category is not None:
+            slug, recognized = await self._cat.resolve(user_id, patch.category)
+            sub = await self._cat.resolve_sub(user_id, slug, patch.subcategory)
+            changes.update(category=slug, subcategory=sub, category_source="user", category_confidence=1.0,
+                           category_recognized=recognized)
+            if slug != current.category or sub != current.subcategory:
+                corrected = (slug, sub)
+        elif patch.subcategory is not None:
+            changes["subcategory"] = await self._cat.resolve_sub(user_id, current.category, patch.subcategory)
         if patch.notes is not None:
             changes["notes"] = " ".join(patch.notes.split())
         if patch.status is not None:
@@ -133,6 +144,9 @@ class FinanceService:
         if updated is None:
             raise RecordNotFoundError("I couldn't find that transaction.")
         audit("finance_transaction_updated", user_id=str(user_id), transaction_id=str(tx_id), fields=sorted(changes))
+        if corrected and updated.category_recognized:
+            # An explicit correction teaches a rule for FUTURE transactions; past transactions are never rewritten.
+            await self._cat.learn(user_id, updated.description_key, corrected[0], corrected[1])
         return updated
 
     async def delete_transaction(self, user_id: ObjectId, ref: str) -> Transaction:
@@ -153,7 +167,7 @@ class FinanceService:
         """(page, total matches, per-currency totals over ALL matches, truncated). Filters beyond date/category/type are
         applied in Python Decimals so amount comparisons are exact."""
         rows, truncated = await self._tx.scan(
-            user_id, type=data.type, category=normalize_category(data.category) if data.category else None,
+            user_id, type=data.type, category=await self._slug(user_id, data.category) if data.category else None,
             start=data.from_date[:10] if data.from_date else None, end=data.to_date[:10] if data.to_date else None,
             include_pending=data.status in (None, "pending"))
         needle = data.q.lower().strip() if data.q else None
@@ -171,21 +185,21 @@ class FinanceService:
 
     # ------------------------------------------------------------------ budgets
     async def create_budget(self, user_id: ObjectId, data: f.BudgetIn) -> Budget:
-        created = await self._budgets.create(user_id, {"category": normalize_category(data.category) if data.category != OVERALL else OVERALL,
+        created = await self._budgets.create(user_id, {"category": await self._slug(user_id, data.category),
                                                        "currency": data.currency, "period": data.period, "amount": data.amount})
         if created is None:
             raise ToolValidationError(f"A {data.period} {data.currency} budget for '{data.category}' already exists. Update it instead.")
         return created
 
     async def update_budget(self, user_id: ObjectId, data: f.BudgetUpdateIn) -> Budget:
-        found = await self._budgets.find(user_id, category=normalize_category(data.category), period=data.period, currency=data.currency)
+        found = await self._budgets.find(user_id, category=await self._slug(user_id, data.category), period=data.period, currency=data.currency)
         budget = choose_one(found, data.category, "budget", lambda b: f"{b.category} ({b.currency})")
         updated = await self._budgets.set_amount(user_id, budget.id, data.amount)
         assert updated is not None
         return updated
 
     async def budget_status(self, user_id: ObjectId, tz: str, data: f.BudgetStatusIn) -> list[f.BudgetStatusItem]:
-        budgets = await self._budgets.find(user_id, category=normalize_category(data.category) if data.category else None,
+        budgets = await self._budgets.find(user_id, category=await self._slug(user_id, data.category) if data.category else None,
                                            period=data.period)
         start, end = period_bounds("weekly" if data.period == "weekly" else "monthly", local_today(tz))
         out = []
@@ -207,7 +221,7 @@ class FinanceService:
         today = local_today(tz)
         start, end = period_bounds(data.period, today)
         pstart, pend = previous_bounds(data.period, start)
-        category = normalize_category(data.category) if data.category else None
+        category = await self._slug(user_id, data.category) if data.category else None
         rows = await self._tx.all_in_range(user_id, category=category, start=start.isoformat(), end=end.isoformat(),
                                            currency=data.currency)
         before = await self._tx.all_in_range(user_id, type="expense", category=category, start=pstart.isoformat(),

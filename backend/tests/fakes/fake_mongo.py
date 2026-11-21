@@ -12,7 +12,7 @@ from bson import ObjectId
 from pymongo.errors import ConnectionFailure, DuplicateKeyError
 
 # collection name -> unique key tuples (partial: skipped when a field is absent/None)
-UNIQUE = {"budgets": [("user_id", "category", "currency", "period")], "financial_transactions": [("user_id", "import_key")], "users": [("email",)], "sessions": [("token_hash",)], "messages": [("conversation_id", "client_request_id")],
+UNIQUE = {"financial_categories": [("user_id", "slug")], "category_rules": [("user_id", "pattern_key")], "budgets": [("user_id", "category", "currency", "period")], "financial_transactions": [("user_id", "import_key")], "users": [("email",)], "sessions": [("token_hash",)], "messages": [("conversation_id", "client_request_id")],
           "execution_plans": [("user_id", "user_message_id")], "executions": [("user_id", "user_message_id")],
           "tool_execution_logs": [("user_id", "execution_id", "step_id")],
           "pending_confirmations": [("user_id", "execution_id")]}
@@ -154,7 +154,8 @@ class FakeDatabase:
         self.fail = False  # flip to simulate a MongoDB outage
         for name in ("users", "conversations", "messages", "sessions", "execution_failures", "execution_plans",
                      "executions", "tool_execution_logs", "pending_confirmations", "tasks", "reminders",
-                     "financial_transactions", "budgets", "savings_goals", "learning_goals", "learning_progress",
+                     "financial_transactions", "budgets", "savings_goals", "financial_categories", "category_rules",
+                     "learning_goals", "learning_progress",
                      "memories"):
             setattr(self, name, FakeCollection(name, self))
 

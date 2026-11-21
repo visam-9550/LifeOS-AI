@@ -26,7 +26,9 @@ TxStatus = Annotated[Literal["posted", "pending"], BeforeValidator(_lower)]
 class TransactionIn(BaseModel):
     amount: Money
     currency: UpperCurrency
-    category: Category
+    category: Category | None = Field(default=None, description="Omit only if a description is given: the category is then "
+                                                                "inferred, or the user is asked")
+    subcategory: Category | None = None
     description: str | None = Field(default=None, max_length=300)
     notes: str | None = Field(default=None, max_length=1000)
     date: WhenStr | None = Field(default=None, description="Date it happened (ISO-8601); today if omitted")
@@ -34,11 +36,18 @@ class TransactionIn(BaseModel):
     allow_duplicate: bool = Field(default=False, description="True only if the user confirms this is a separate transaction "
                                                               "even though it looks like one already recorded")
 
+    @model_validator(mode="after")
+    def _category_or_description(self):
+        if not self.category and not (self.description and self.description.strip()):
+            raise ValueError("a category or a description is required so the transaction can be categorized")
+        return self
+
 
 class TransactionPatch(BaseModel):
     amount: Money | None = None
     currency: UpperCurrency | None = None
     category: Category | None = None
+    subcategory: Category | None = None
     description: str | None = Field(default=None, max_length=300)
     notes: str | None = Field(default=None, max_length=1000)
     date: WhenStr | None = None
@@ -46,8 +55,8 @@ class TransactionPatch(BaseModel):
 
     @model_validator(mode="after")
     def _something_changes(self):
-        if all(v is None for v in (self.amount, self.currency, self.category, self.description, self.notes, self.date,
-                                   self.status)):
+        if all(v is None for v in (self.amount, self.currency, self.category, self.subcategory, self.description,
+                                   self.notes, self.date, self.status)):
             raise ValueError("nothing to update")
         return self
 
@@ -89,6 +98,7 @@ class TransactionItem(BaseModel):
     subcategory: str | None = None
     category_source: str = "legacy"
     category_confidence: float = 1.0
+    category_recognized: bool = True
     description: str | None = None
     notes: str | None = None
     date: str
@@ -99,7 +109,7 @@ class TransactionItem(BaseModel):
     def from_model(cls, t: Transaction) -> "TransactionItem":
         return cls(id=str(t.id), type=t.type, amount=t.amount, currency=t.currency, category=t.category,
                    subcategory=t.subcategory, category_source=t.category_source, category_confidence=t.category_confidence,
-                   description=t.description, notes=t.notes, date=t.occurred_on, status=t.status,
+                   category_recognized=t.category_recognized, description=t.description, notes=t.notes, date=t.occurred_on, status=t.status,
                    display=fmt(t.amount, t.currency))
 
 

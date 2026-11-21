@@ -22,6 +22,7 @@ class Transaction(MongoModel):
     # (built-in keyword), llm (suggested and above the confidence threshold), legacy (stored before categorization existed).
     category_source: Literal["user", "learned", "rule", "llm", "default", "legacy"] = "legacy"
     category_confidence: float = 1.0
+    category_recognized: bool = True  # False when the user typed a category that is not in the taxonomy (kept as typed)
     description: str | None = None  # exactly as the user/statement provided it (never rewritten by categorization)
     description_key: str = ""  # normalized form used for duplicate, recurring and rule matching
     notes: str | None = None
@@ -56,5 +57,29 @@ class SavingsGoal(MongoModel):
     target_amount: Money
     saved_amount: Amount
     target_date: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class UserCategory(MongoModel):
+    """A user-defined category (top level) or subcategory (parent_slug set). Depth is limited to two levels."""
+    id: PyObjectId = Field(alias="_id")
+    user_id: PyObjectId
+    slug: str
+    name: str
+    kind: Literal["expense", "income", "both"] = "expense"
+    parent_slug: str | None = None  # a system or user top-level category
+    created_at: datetime
+    updated_at: datetime
+
+
+class CategoryRule(MongoModel):
+    """A rule learned from a correction the user explicitly made. It only affects *future* categorization."""
+    id: PyObjectId = Field(alias="_id")
+    user_id: PyObjectId
+    pattern_key: str  # normalized description key the user corrected
+    category: str
+    subcategory: str | None = None
+    hits: int = 1  # how many times the user confirmed this mapping
     created_at: datetime
     updated_at: datetime

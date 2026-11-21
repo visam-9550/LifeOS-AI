@@ -1,7 +1,9 @@
 """Finance tools: thin adapters from the framework to FinanceService. Results state what was recorded, never estimates."""
+from app.schemas import categories as cat
 from app.schemas import finance as f
 from app.schemas.execution import PermissionCategory as Cat
 from app.schemas.intent import Intent
+from app.services.categorization_service import CategorizationService
 from app.services.finance_service import FinanceService
 from app.tools.registry import ToolContext, ToolRegistry, ToolSpec
 from app.utils.money import fmt
@@ -28,7 +30,7 @@ def _report_text(o: f.ReportOut) -> str:
     return "\n".join(lines)
 
 
-def register(registry: ToolRegistry, svc: FinanceService) -> None:
+def register(registry: ToolRegistry, svc: FinanceService, categorization: CategorizationService) -> None:
     F = Intent.FINANCE
 
     def provenance(ctx: ToolContext) -> dict:
@@ -70,6 +72,13 @@ def register(registry: ToolRegistry, svc: FinanceService) -> None:
 
     async def list_goals(ctx: ToolContext, i: f.SavingsListIn) -> f.SavingsListOut:
         return f.SavingsListOut(items=[f.SavingsItem.from_model(g) for g in await svc.list_savings_goals(ctx.user_id)])
+
+    async def create_category(ctx: ToolContext, i: cat.CategoryCreateIn) -> cat.CategoryItem:
+        created = await categorization.create_category(ctx.user_id, i)
+        return cat.CategoryItem(slug=created.slug, name=created.name, kind=created.kind, parent_slug=created.parent_slug, system=False)
+
+    async def list_categories(ctx: ToolContext, i: cat.CategoryListIn) -> cat.CategoryListOut:
+        return cat.CategoryListOut(items=await categorization.list_categories(ctx.user_id, i.kind))
 
     def money(i) -> str:
         return fmt(i.amount, i.currency)
@@ -114,6 +123,16 @@ def register(registry: ToolRegistry, svc: FinanceService) -> None:
                  f.SavingsItem, create_goal, Cat.INTERNAL_WRITE,
                  render=lambda o: f"Created savings goal '{o.name}': {fmt(o.saved, o.currency)} of {fmt(o.target, o.currency)} saved ({o.percent}%).",
                  describe=lambda i: f"Create savings goal '{i.name}' for {fmt(i.target_amount, i.currency)}"),
+        ToolSpec("finance_create_category", "CREATE_CATEGORY", F, "Create a custom category or subcategory", cat.CategoryCreateIn,
+                 cat.CategoryItem, create_category, Cat.INTERNAL_WRITE,
+                 render=lambda o: f"Created {'subcategory' if o.parent_slug else 'category'} '{o.name}'"
+                 + (f" under '{o.parent_slug}'." if o.parent_slug else "."),
+                 describe=lambda i: f"Create category '{i.name}'"),
+        ToolSpec("finance_list_categories", "LIST_CATEGORIES", F, "List built-in and custom categories", cat.CategoryListIn,
+                 cat.CategoryListOut, list_categories, Cat.READ, idempotency="read_only",
+                 render=lambda o: "Categories:\n" + "\n".join(
+                     f"  - {c.name}" + (f" ({', '.join(s.name for s in c.subcategories)})" if c.subcategories else "")
+                     + ("" if c.system else " [custom]") for c in o.items)),
         ToolSpec("finance_list_savings_goals", "LIST_SAVINGS_GOALS", F, "List savings goals and progress", f.SavingsListIn,
                  f.SavingsListOut, list_goals, Cat.READ, idempotency="read_only",
                  render=lambda o: "You have no savings goals." if not o.items else "\n".join(

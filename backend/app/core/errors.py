@@ -199,6 +199,14 @@ class PossibleDuplicateError(ExecutionError):
     status_code, code, message, user_error = 409, "possible_duplicate", "This looks like a transaction you already recorded.", True
 
 
+class AmbiguousCategoryError(ExecutionError):
+    status_code, code, message, user_error = 422, "ambiguous_category", "I am not sure which category fits.", True
+
+
+class CategoryInUseError(ExecutionError):
+    status_code, code, message, user_error = 409, "category_in_use", "That category is still in use.", True
+
+
 class ExecutionStateError(ExecutionError):
     status_code, code, message, user_error = 409, "invalid_execution_state", "This operation is not in a state that allows that.", True
 

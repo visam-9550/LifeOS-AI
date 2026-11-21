@@ -93,6 +93,12 @@ class TransactionRepository:
             logger.warning("finance scan truncated at %d rows", MAX_SCAN)
         return rows
 
+    async def count_using_category(self, user_id: ObjectId, slug: str) -> int:
+        """Live transactions that use `slug` as their category or subcategory."""
+        base = {"user_id": user_id, "deleted_at": None}
+        return (await self._col.count_documents({**base, "category": slug})
+                + await self._col.count_documents({**base, "subcategory": slug}))
+
     async def near(self, user_id: ObjectId, *, type: str, currency: str, start: str, end: str) -> list[Transaction]:
         """Same type/currency within a date window (candidates for duplicate detection; amounts compared by the caller)."""
         docs = await self._col.find(self._query(user_id, type=type, category=None, start=start, end=end,

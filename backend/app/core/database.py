@@ -33,6 +33,8 @@ class Database:
         self.financial_transactions = db["financial_transactions"]
         self.budgets = db["budgets"]
         self.savings_goals = db["savings_goals"]
+        self.financial_categories = db["financial_categories"]
+        self.category_rules = db["category_rules"]
         self.learning_goals = db["learning_goals"]
         self.learning_progress = db["learning_progress"]
         self.memories = db["memories"]
@@ -95,6 +97,8 @@ class Database:
         await self.budgets.create_index([(u, asc), ("category", asc), ("currency", asc), ("period", asc)], unique=True,
                                         name="uniq_budget")
         await self.savings_goals.create_index([(u, asc), ("created_at", desc)], name="user_created")
+        await self.financial_categories.create_index([(u, asc), ("slug", asc)], unique=True, name="uniq_user_category")
+        await self.category_rules.create_index([(u, asc), ("pattern_key", asc)], unique=True, name="uniq_user_rule")
         await self.learning_goals.create_index([(u, asc), ("status", asc), ("created_at", desc)], name="user_status_created")
         await self.learning_progress.create_index([(u, asc), ("goal_id", asc), ("created_at", desc)], name="user_goal_created")
         await self.memories.create_index([(u, asc), ("deleted_at", asc), ("category", asc)], name="user_deleted_category")

@@ -14,6 +14,7 @@ from app.repositories.confirmation_repository import ConfirmationRepository
 from app.repositories.conversation_repository import ConversationRepository
 from app.repositories.execution_repository import ExecutionRepository
 from app.repositories.message_repository import MessageRepository
+from app.repositories.category_repository import CategoryRepository, CategoryRuleRepository
 from app.repositories.finance_repository import BudgetRepository, SavingsGoalRepository, TransactionRepository
 from app.repositories.learning_repository import LearningGoalRepository, LearningProgressRepository
 from app.repositories.memory_repository import MemoryRepository
@@ -26,6 +27,8 @@ from app.services.auth_service import AuthService
 from app.services.context_service import ContextService
 from app.services.conversation_service import ConversationService
 from app.services.execution_service import ExecutionService
+from app.services.categorization_service import CategorizationService
+from app.services.category_classifier import CategoryClassifier
 from app.services.finance_service import FinanceService
 from app.services.learning_content import LearningContentGenerator
 from app.services.learning_service import LearningService
@@ -62,6 +65,7 @@ class Container:
     execution_service: ExecutionService
     planner_service: PlannerService
     finance_service: FinanceService
+    categorization_service: CategorizationService
     memory_service: MemoryService
     learning_service: LearningService
 
@@ -81,11 +85,14 @@ def build_container(settings: Settings, db: Database, llm: LLMProvider | None = 
     # --- Module 2: registries, permission/planning/execution services, execution graph nodes ---
     tools = ToolRegistry()
     planner_service = PlannerService(TaskRepository(db), ReminderRepository(db))
-    finance_service = FinanceService(TransactionRepository(db), BudgetRepository(db), SavingsGoalRepository(db))
+    transactions_repo = TransactionRepository(db)
+    categorization = CategorizationService(CategoryRepository(db), CategoryRuleRepository(db), transactions_repo,
+                                           CategoryClassifier(llm))
+    finance_service = FinanceService(transactions_repo, BudgetRepository(db), SavingsGoalRepository(db), categorization)
     memory_service = MemoryService(MemoryRepository(db))
     learning_service = LearningService(LearningGoalRepository(db), LearningProgressRepository(db), LearningContentGenerator(llm))
     register_default_tools(tools, planner=planner_service, finance=finance_service, memory=memory_service,
-                           learning=learning_service)
+                           learning=learning_service, categorization=categorization)
     agents = AgentRegistry(settings, tools)
     providers = providers or NoProvidersConnected()
     executions_repo, confirmations = ExecutionRepository(db), ConfirmationRepository(db)
@@ -111,5 +118,5 @@ def build_container(settings: Settings, db: Database, llm: LLMProvider | None = 
                      conversation_service=ConversationService(conversations, messages),
                      assistant_service=assistant, title_service=titles, tools=tools, agents=agents,
                      execution_service=execution_service, planner_service=planner_service,
-                     finance_service=finance_service, memory_service=memory_service,
+                     finance_service=finance_service, categorization_service=categorization, memory_service=memory_service,
                      learning_service=learning_service)

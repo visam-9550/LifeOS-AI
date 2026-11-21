@@ -9,6 +9,7 @@ from app.core.errors import NotFoundError
 from app.dependencies.auth import current_user, get_container
 from app.dependencies.container import Container
 from app.models.user import User
+from app.schemas import categories as cat
 from app.schemas import finance as f
 from app.utils.ids import parse_object_id
 
@@ -95,3 +96,51 @@ async def report(period: Literal["daily", "weekly", "monthly"] = "monthly", cate
                  container: Container = Depends(get_container)) -> f.ReportOut:
     query = build(f.ReportIn, period=period, category=category, currency=currency)
     return await container.finance_service.report(user.id, user.preferences.timezone, query)
+
+
+# ---------------------------------------------------------------- categories (specific paths are declared before /{slug})
+@router.get("/categories", response_model=cat.CategoryListOut)
+async def list_categories(kind: Literal["expense", "income", "both"] | None = None, user: User = Depends(current_user),
+                          container: Container = Depends(get_container)) -> cat.CategoryListOut:
+    return cat.CategoryListOut(items=await container.categorization_service.list_categories(user.id, kind))
+
+
+@router.post("/categories", response_model=cat.CategoryItem, status_code=201)
+async def create_category(payload: cat.CategoryCreateIn, user: User = Depends(current_user),
+                          container: Container = Depends(get_container)) -> cat.CategoryItem:
+    created = await container.categorization_service.create_category(user.id, payload)
+    return cat.CategoryItem(slug=created.slug, name=created.name, kind=created.kind, parent_slug=created.parent_slug, system=False)
+
+
+@router.get("/categories/suggest", response_model=cat.SuggestionOut)
+async def suggest_category(description: str = Query(..., min_length=1, max_length=300),
+                           type: Literal["expense", "income"] = "expense", user: User = Depends(current_user),
+                           container: Container = Depends(get_container)) -> cat.SuggestionOut:
+    """What the categorizer would choose for a description. Nothing is saved."""
+    return await container.categorization_service.suggestion_view(user.id, description, type)
+
+
+@router.get("/categories/rules", response_model=cat.RuleListOut)
+async def list_rules(user: User = Depends(current_user), container: Container = Depends(get_container)) -> cat.RuleListOut:
+    """Rules learned from your own corrections (they only affect future transactions)."""
+    return cat.RuleListOut(items=await container.categorization_service.list_rules(user.id))
+
+
+@router.delete("/categories/rules/{rule_id}", status_code=204)
+async def delete_rule(rule_id: str, user: User = Depends(current_user), container: Container = Depends(get_container)) -> Response:
+    if not await container.categorization_service.delete_rule(user.id, parse_object_id(rule_id)):
+        raise NotFoundError("Rule not found.")
+    return Response(status_code=204)
+
+
+@router.patch("/categories/{slug}", response_model=cat.CategoryItem)
+async def rename_category(slug: str, payload: cat.CategoryRenameIn, user: User = Depends(current_user),
+                          container: Container = Depends(get_container)) -> cat.CategoryItem:
+    renamed = await container.categorization_service.rename_category(user.id, slug, payload.name)
+    return cat.CategoryItem(slug=renamed.slug, name=renamed.name, kind=renamed.kind, parent_slug=renamed.parent_slug, system=False)
+
+
+@router.delete("/categories/{slug}", status_code=204)
+async def delete_category(slug: str, user: User = Depends(current_user), container: Container = Depends(get_container)) -> Response:
+    await container.categorization_service.delete_category(user.id, slug)
+    return Response(status_code=204)
