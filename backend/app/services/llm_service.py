@@ -38,10 +38,29 @@ def _text(content: Any) -> str:
     return ""
 
 
+# Operating-system errors that mean THIS machine cannot open a new connection (not that the provider is down). On Windows 10048 is "address already in use"
+# (ephemeral ports exhausted by sockets stuck in TIME_WAIT) and 10055 is "no buffer space"; on Linux/macOS EADDRNOTAVAIL and EMFILE/ENFILE.
+_LOCAL_RESOURCE_ERRORS = {10048, 10055, 99, 49, 24, 23}
+
+
+def local_connection_problem(exc: BaseException | None) -> str | None:
+    """A short hint when an error's ROOT CAUSE is local port or socket exhaustion, found by walking the exception chain. Never includes request data."""
+    seen = 0
+    while exc is not None and seen < 10:
+        code = getattr(exc, "winerror", None) or getattr(exc, "errno", None)
+        if isinstance(exc, OSError) and code in _LOCAL_RESOURCE_ERRORS:
+            return (f"the OS refused to open a new connection (error {code}): this machine has run out of local ports or sockets, which is not an OpenAI outage. "
+                    "On Windows check `netstat -an | find /c \"TIME_WAIT\"` (thousands means exhaustion); a reboot clears it")
+        exc = exc.__cause__ or exc.__context__
+        seen += 1
+    return None
+
+
 def _map_provider_error(exc: Exception) -> AppError:
     if isinstance(exc, (TimeoutError, asyncio.TimeoutError)) or "timeout" in type(exc).__name__.lower():
         return LLMTimeoutError()
-    logger.error("LLM provider error: %s", type(exc).__name__)  # type only: messages may echo request data
+    hint = local_connection_problem(exc)
+    logger.error("LLM provider error: %s%s", type(exc).__name__, f" ({hint})" if hint else "")  # type and local-cause hint only: messages may echo request data
     return LLMProviderError()
 
 

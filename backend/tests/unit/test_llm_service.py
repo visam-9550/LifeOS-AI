@@ -121,3 +121,23 @@ def test_factory_builds_real_provider_wrappers_when_keys_present():
     gemini = build_llm_service(make_settings(llm_provider="gemini", google_api_key="placeholder-not-real"))
     assert isinstance(openai, LangChainLLM) and isinstance(gemini, LangChainLLM)
     assert "sk-test" not in repr(make_settings(openai_api_key="sk-test-placeholder-not-real"))  # SecretStr masks keys
+
+
+def test_a_local_port_exhaustion_is_named_as_such_not_blamed_on_the_provider(caplog):
+    import logging
+    from app.services.llm_service import _map_provider_error, local_connection_problem
+
+    class OpenAIConnectionError(Exception):
+        pass
+    root = OSError(10048, "Only one usage of each socket address")
+    root.winerror = 10048
+    wrapped = OpenAIConnectionError("Connection error.")
+    wrapped.__cause__ = RuntimeError("httpx.ConnectError")
+    wrapped.__cause__.__cause__ = root  # the real chain: OpenAI error > httpx error > OS error
+    assert "run out of local ports" in local_connection_problem(wrapped)
+    assert local_connection_problem(OpenAIConnectionError("plain network error")) is None  # an ordinary failure gets no misleading hint
+    assert local_connection_problem(OSError(111, "refused")) is None
+    with caplog.at_level(logging.ERROR, logger="lifeos.llm"):
+        error = _map_provider_error(wrapped)
+    assert error.code == "llm_provider_error" or error.status_code == 502
+    assert "OpenAIConnectionError" in caplog.text and "not an OpenAI outage" in caplog.text and "Only one usage" not in caplog.text  # type + hint only, no raw message
