@@ -3,6 +3,8 @@ from app.models.learning import LearningEvent, LearningGoal
 from app.schemas import learning as s
 from app.schemas.execution import PermissionCategory as Cat
 from app.schemas.intent import Intent
+from app.schemas import learning_profile as lp
+from app.services.learning.profile_service import ProfileService
 from app.services.learning_service import LETTERS, LearningService
 from app.tools.registry import ToolContext, ToolRegistry, ToolSpec
 
@@ -35,7 +37,7 @@ def _progress_text(p: s.GoalProgress) -> str:
     return f"{p.goal.topic}: {steps}{p.lessons_completed} lesson(s) done, {p.hours_logged:g}h logged{quiz}. {p.next_step}"
 
 
-def register(registry: ToolRegistry, svc: LearningService) -> None:
+def register(registry: ToolRegistry, svc: LearningService, profiles: ProfileService | None = None) -> None:
     L = Intent.LEARNING
 
     async def create_goal(ctx: ToolContext, i: s.GoalCreateIn) -> s.GoalItem:
@@ -121,5 +123,42 @@ def register(registry: ToolRegistry, svc: LearningService) -> None:
                  render=lambda o: "You have no active learning goals." if not o.items else "Your learning goals:\n" + "\n".join(
                      f"  - {g.topic}" + (" (roadmap ready)" if g.has_roadmap else "") for g in o.items)),
     ]
+    async def update_goal(ctx: ToolContext, i: s.GoalPatchIn) -> s.GoalItem:
+        return s.GoalItem.from_model(await svc.update_goal(ctx.user_id, i))
+
+    specs.append(ToolSpec("learning_update_goal", "UPDATE_LEARNING_GOAL", L, "Change a learning goal (topic, level, date, hours, target role, skills, priority, status)",
+                          s.GoalPatchIn, s.GoalItem, update_goal, Cat.INTERNAL_WRITE,
+                          render=lambda o: f"Updated learning goal '{o.topic}'.", describe=lambda i: f"Update the goal matching '{i.goal}'"))
+
+    if profiles is not None:
+        specs.extend(_profile_specs(profiles))
     for spec in specs:
         registry.register(spec)
+
+
+def _profile_text(o: lp.ProfileOut) -> str:
+    skills = ", ".join(f"{k.name} ({k.verified_level + ', verified' if k.verified else (k.self_reported_level or 'level not stated') + ', self-reported'})"
+                       for k in o.skills) or "none yet"
+    return (f"Your learning profile: experience {o.experience_level or 'not stated'}; target roles: {', '.join(o.target_roles) or 'none'}; "
+            f"skills: {skills}; {len(o.courses)} course(s), {len(o.projects)} project(s) recorded. {o.note}")
+
+
+def _profile_specs(profiles: ProfileService) -> list[ToolSpec]:
+    L = Intent.LEARNING
+
+    async def get_profile(ctx: ToolContext, i: s.ProgressQueryIn) -> lp.ProfileOut:
+        return lp.ProfileOut.from_model(await profiles.get(ctx.user_id))
+
+    async def update_profile(ctx: ToolContext, i: lp.ProfileToolIn) -> lp.ProfileOut:
+        profile, _ = await profiles.upsert(ctx.user_id, i.to_patch())
+        return lp.ProfileOut.from_model(profile)
+
+    return [
+        ToolSpec("learning_get_profile", "GET_LEARNING_PROFILE", L, "Show the user's learning profile (skills, roles, experience)", s.ProgressQueryIn,
+                 lp.ProfileOut, get_profile, Cat.READ, idempotency="read_only", render=_profile_text),
+        ToolSpec("learning_update_profile", "UPDATE_LEARNING_PROFILE", L,
+                 "Add or correct what the user states about themselves: skills and their own level, target roles, experience, courses, projects. Never guess or add anything the user did not say",
+                 lp.ProfileToolIn, lp.ProfileOut, update_profile, Cat.INTERNAL_WRITE,
+                 render=lambda o: "Saved to your learning profile (levels you give are recorded as self-reported).",
+                 describe=lambda i: "Update your learning profile"),
+    ]

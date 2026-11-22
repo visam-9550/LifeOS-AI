@@ -14,6 +14,9 @@ if TYPE_CHECKING:
     from app.services.finance_service import FinanceService
     from app.services.goal_service import GoalService
     from app.services.insights_service import InsightsService
+    from app.services.learning.profile_service import ProfileService
+    from app.services.learning.suite import LearningSuite
+    from app.services.mail.suite import MailSuite
     from app.services.learning_service import LearningService
     from app.services.memory_service import MemoryService
     from app.services.planner_service import PlannerService
@@ -28,7 +31,9 @@ def register_default_tools(registry: ToolRegistry, *, planner: "PlannerService |
                            budgets: "BudgetService | None" = None,
                            analytics: "AnalyticsService | None" = None, recurring: "RecurringService | None" = None,
                            statements: "StatementService | None" = None, goals: "GoalService | None" = None,
-                           insights: "InsightsService | None" = None) -> None:
+                           insights: "InsightsService | None" = None,
+                           learning_profile: "ProfileService | None" = None, learning_suite: "LearningSuite | None" = None,
+                           mail_suite: "MailSuite | None" = None) -> None:
     if planner is not None:
         from app.tools.planner import register as register_planner
         register_planner(registry, planner)
@@ -38,7 +43,13 @@ def register_default_tools(registry: ToolRegistry, *, planner: "PlannerService |
         register_finance(registry, finance, categorization, budgets, analytics, recurring, statements, goals, insights)
     if learning is not None:
         from app.tools.learning import register as register_learning
-        register_learning(registry, learning)
+        register_learning(registry, learning, learning_profile)
+        if learning_suite is not None:
+            from app.tools.learning.m4 import register as register_m4
+            register_m4(registry, learning_suite)
+    if mail_suite is not None:
+        from app.tools.email import register as register_email
+        register_email(registry, mail_suite)
     if memory is not None:
         from app.tools.memory import register as register_memory
         register_memory(registry, memory)

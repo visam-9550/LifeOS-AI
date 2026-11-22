@@ -51,6 +51,10 @@ class ToolSpec:
     # Runs on the validated input during planning, BEFORE anything is persisted. Raise an ExecutionError to refuse the
     # input outright (e.g. secrets that must never be stored, not even inside an execution plan).
     screen: Callable[[Any], None] | None = None
+    # Runs when the plan is REGISTERED (async, with the real user), BEFORE the plan is hashed for confirmation: resolve the input against current state so
+    # the confirmation covers exactly that state (e.g. an email send is bound to the draft's content hash). Receives (user_id, validated input, plan) and returns
+    # the new validated input; raise an ExecutionError to refuse the plan.
+    bind: Callable[[ObjectId, Any, Any], Awaitable[Any]] | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
     def needs_confirmation(self, validated_input: BaseModel) -> bool:

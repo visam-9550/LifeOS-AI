@@ -1,5 +1,6 @@
 """Pure-ASGI middleware (safe with streaming/SSE responses, unlike BaseHTTPMiddleware)."""
 import json
+import re
 import uuid
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -35,15 +36,18 @@ class RequestSizeLimitMiddleware:
     """Rejects bodies above `max_bytes` — by Content-Length up front and by counting streamed bytes.
     `overrides` raises the limit for specific exact paths (e.g. file upload) without relaxing it anywhere else."""
 
-    def __init__(self, app: ASGIApp, max_bytes: int, overrides: dict[str, int] | None = None) -> None:
+    def __init__(self, app: ASGIApp, max_bytes: int, overrides: dict[str, int] | None = None, pattern_overrides: dict[str, int] | None = None) -> None:
         self.app = app
         self.max_bytes = max_bytes
         self.overrides = overrides or {}
+        # Paths that contain an id (e.g. /drafts/<id>/attachments): matched with a FULL regex match, so only that exact route shape gets the larger limit.
+        self.pattern_overrides = [(re.compile(p), limit) for p, limit in (pattern_overrides or {}).items()]
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        limit = self.overrides.get(scope.get("path", ""), self.max_bytes)
+        path = scope.get("path", "")
+        limit = self.overrides.get(path) or next((lim for rx, lim in self.pattern_overrides if rx.fullmatch(path)), self.max_bytes)
         declared = dict(scope["headers"]).get(b"content-length")
         if declared and declared.isdigit() and int(declared) > limit:
             return await self._reject(send)

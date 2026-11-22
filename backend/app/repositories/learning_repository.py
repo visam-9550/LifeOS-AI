@@ -2,9 +2,10 @@
 from typing import Any
 
 from bson import ObjectId
+from pymongo.errors import DuplicateKeyError
 
 from app.core.database import Database
-from app.models.learning import LearningEvent, LearningGoal
+from app.models.learning import LearningEvent, LearningGoal, LearningProfile
 from app.services.refs import contains_pattern
 from app.utils.time import utcnow
 
@@ -61,3 +62,29 @@ class LearningProgressRepository:
     async def latest(self, user_id: ObjectId, goal_id: ObjectId, kind: str) -> LearningEvent | None:
         doc = await self._col.find({"user_id": user_id, "goal_id": goal_id, "kind": kind}).sort("_id", -1).limit(1).to_list(length=1)
         return LearningEvent.model_validate(doc[0]) if doc else None
+
+
+class LearningProfileRepository:
+    def __init__(self, db: Database) -> None:
+        self._col = db.learning_profiles
+
+    async def get(self, user_id: ObjectId) -> LearningProfile | None:
+        doc = await self._col.find_one({"user_id": user_id})
+        return LearningProfile.model_validate(doc) if doc else None
+
+    async def create(self, user_id: ObjectId, fields: dict[str, Any]) -> LearningProfile | None:
+        """None when the user already has one (unique per user: racing creates produce exactly one)."""
+        now = utcnow()
+        doc = {"user_id": user_id, "version": 1, "experience_level": None, "target_roles": [], "preferences": {}, "skills": [],
+               "courses": [], "projects": [], "history": [], "created_at": now, "updated_at": now, **fields}
+        try:
+            doc["_id"] = (await self._col.insert_one(doc)).inserted_id
+        except DuplicateKeyError:
+            return None
+        return LearningProfile.model_validate(doc)
+
+    async def save(self, profile: LearningProfile, fields: dict[str, Any]) -> LearningProfile | None:
+        """Compare-and-set on `version`: None means someone else changed the profile first (caller re-reads and retries)."""
+        result = await self._col.update_one({"_id": profile.id, "user_id": profile.user_id, "version": profile.version},
+                                            {"$set": {**fields, "version": profile.version + 1, "updated_at": utcnow()}})
+        return await self.get(profile.user_id) if result.matched_count else None

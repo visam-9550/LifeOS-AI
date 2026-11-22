@@ -1,7 +1,8 @@
+import re
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, BeforeValidator, Field, field_validator
+from pydantic import BaseModel, BeforeValidator, Field, field_validator, model_validator
 
 from app.models.learning import LearningGoal
 from app.schemas.planner import Ref, WhenStr, _lower
@@ -31,16 +32,73 @@ class QuizDraft(BaseModel):
 
 
 # ---------------------------------------------------------------- inputs
+def _clean_skills(value):
+    if value is None:
+        return value
+    if isinstance(value, str):
+        value = [p for p in re.split(r"[;,]", value)]
+    seen: dict[str, str] = {}
+    for v in value:
+        text = " ".join(str(v).split())
+        if text:
+            seen.setdefault(text.lower(), text)  # first spelling wins; skills match case-insensitively
+    out = list(seen.values())
+    if any(len(v) > 60 for v in out):
+        raise ValueError("each skill must be 60 characters or fewer")
+    return out
+
+
 class GoalCreateIn(BaseModel):
     topic: str = Field(min_length=1, max_length=120)
     level: Level | None = None
     target_date: WhenStr | None = None
     hours_per_week: int | None = Field(default=None, ge=1, le=60)
+    target_role: str | None = Field(default=None, max_length=80, description="Career role this goal supports, only if the user said so")
+    skills: list[str] = Field(default_factory=list, max_length=20, description="Skills this goal develops")
+    priority: Annotated[Literal["low", "medium", "high"], BeforeValidator(_lower)] | None = None
 
     @field_validator("topic")
     @classmethod
     def _clean(cls, value: str) -> str:
         return " ".join(value.split())
+
+    @field_validator("target_role")
+    @classmethod
+    def _clean_role(cls, value: str | None) -> str | None:
+        return " ".join(value.split()) or None if value else None
+
+    @field_validator("skills", mode="before")
+    @classmethod
+    def _skills(cls, value):
+        return _clean_skills(value)
+
+
+class GoalChanges(BaseModel):
+    """What can change on a goal (REST body; the goal itself is named in the path)."""
+    topic: str | None = Field(default=None, min_length=1, max_length=120)
+    level: Level | None = None
+    target_date: WhenStr | None = None
+    clear_target_date: bool = False
+    hours_per_week: int | None = Field(default=None, ge=1, le=60)
+    target_role: str | None = Field(default=None, max_length=80)
+    skills: list[str] | None = Field(default=None, max_length=20, description="Replaces the goal's skill list")
+    priority: Annotated[Literal["low", "medium", "high"], BeforeValidator(_lower)] | None = None
+    status: Literal["active", "completed", "archived"] | None = None
+
+    @field_validator("skills", mode="before")
+    @classmethod
+    def _skills(cls, value):
+        return _clean_skills(value)
+
+    @model_validator(mode="after")
+    def _something(self) -> "GoalChanges":
+        if not (self.model_fields_set - {"goal"}):
+            raise ValueError("nothing to update")
+        return self
+
+
+class GoalPatchIn(GoalChanges):
+    goal: Ref
 
 
 class RoadmapIn(BaseModel):
@@ -88,11 +146,15 @@ class GoalItem(BaseModel):
     status: str
     has_roadmap: bool
     has_study_plan: bool
+    target_role: str | None = None
+    skills: list[str] = []
+    priority: str | None = None
 
     @classmethod
     def from_model(cls, g: LearningGoal) -> "GoalItem":
         return cls(id=str(g.id), topic=g.topic, level=g.level, target_date=g.target_date, hours_per_week=g.hours_per_week,
-                   status=g.status, has_roadmap=g.roadmap is not None, has_study_plan=g.study_plan is not None)
+                   status=g.status, has_roadmap=g.roadmap is not None, has_study_plan=g.study_plan is not None,
+                   target_role=g.target_role, skills=g.skills, priority=g.priority)
 
 
 class GoalListOut(BaseModel):

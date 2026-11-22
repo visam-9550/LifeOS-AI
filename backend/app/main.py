@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.v1 import assistant, auth, conversations, executions, finance, finance_analytics, learning, memories, planner, statements, users
+from app.api.v1 import assistant, auth, conversations, executions, finance, finance_analytics, learning, learning_assess, learning_path, learning_rag, learning_career, email, memories, planner, statements, users
 from app.core.config import Settings, get_settings
 from app.core.database import Database, create_database
 from app.core.tracing import tracing_status
@@ -56,6 +56,8 @@ def create_app(settings: Settings | None = None, *, db: Database | None = None, 
         app.state.container = container
         yield
         await container.title_service.drain()
+        await container.learning.store.close()
+        await container.mail.http.aclose()
         await database.close()
 
     app = FastAPI(title="LifeOS AI API", version="1.0.0", lifespan=lifespan,
@@ -69,10 +71,12 @@ def create_app(settings: Settings | None = None, *, db: Database | None = None, 
                        allow_headers=["Content-Type", "X-CSRF-Token"])
     # Statement upload is the only route allowed a large body (file + multipart overhead); everything else keeps the small limit.
     app.add_middleware(RequestSizeLimitMiddleware, max_bytes=settings.max_request_bytes,
-                       overrides={"/api/v1/finance/statements": settings.statement_max_bytes + 64 * 1024})
+                       overrides={"/api/v1/finance/statements": settings.statement_max_bytes + 64 * 1024,
+                                  "/api/v1/learning/documents": settings.rag_max_upload_bytes + 64 * 1024},
+                       pattern_overrides={r"/api/v1/email/drafts/[0-9a-f]{24}/attachments": settings.email_attachment_max_bytes + 64 * 1024})
     app.add_middleware(RequestContextMiddleware)
 
-    for module in (auth, users, conversations, assistant, executions, planner, finance, finance_analytics, statements, memories, learning):
+    for module in (auth, users, conversations, assistant, executions, planner, finance, finance_analytics, statements, memories, learning, learning_assess, learning_path, learning_rag, learning_career, email):
         app.include_router(module.router, prefix="/api/v1")
 
     @app.get("/health", tags=["health"])

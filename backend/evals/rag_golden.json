@@ -1,0 +1,28 @@
+{
+ "documents": [
+  {"id": "closures", "title": "Python closures", "text": "# Python closures\n\nA closure is a function that remembers the variables of the scope where it was created, even after that scope has finished running. The inner function keeps a reference to those variables.\n\n## Using nonlocal\n\nTo rebind a captured variable inside the inner function you must declare it with the nonlocal keyword. Without nonlocal, assignment creates a new local variable instead of updating the captured one."},
+  {"id": "decorators", "title": "Python decorators", "text": "# Python decorators\n\nA decorator is a function that takes another function and returns a wrapped version of it. The at-sign syntax applies the decorator when the function is defined.\n\n## functools.wraps\n\nUse functools.wraps inside a decorator so the wrapped function keeps its original name and docstring."},
+  {"id": "rest", "title": "REST API basics", "text": "# REST API basics\n\nREST uses HTTP methods on resources. GET reads a resource, POST creates one, PUT replaces it, PATCH changes part of it and DELETE removes it.\n\n## Status codes\n\nA 404 status code means the resource was not found. A 201 status code means a resource was created. A 422 status code means the request body failed validation."},
+  {"id": "sql", "title": "SQL joins", "text": "# SQL joins\n\nAn INNER JOIN returns only rows that have matching values in both tables. A LEFT JOIN returns every row from the left table and the matching rows from the right table, with NULL where there is no match.\n\n## Indexes\n\nAn index speeds up lookups on a column at the cost of slower writes and extra storage."},
+  {"id": "git", "title": "Git branching", "text": "# Git branching\n\nA branch is a movable pointer to a commit. Create one with git switch -c and merge it back with git merge.\n\n## Rebase\n\nGit rebase replays your commits on top of another branch to create a linear history. Never rebase commits that you have already pushed to a shared branch."},
+  {"id": "docker", "title": "Docker basics", "text": "# Docker basics\n\nAn image is a read-only template and a container is a running instance of an image. A Dockerfile lists the steps used to build an image.\n\n## Volumes\n\nA volume stores data outside the container filesystem so the data survives when the container is removed."},
+  {"id": "async", "title": "Python asyncio", "text": "# Python asyncio\n\nThe async keyword defines a coroutine and await pauses it until another coroutine finishes. The event loop runs coroutines cooperatively on a single thread.\n\n## Gathering tasks\n\nUse asyncio.gather to run several coroutines concurrently and collect their results in order."},
+  {"id": "pytest", "title": "Testing with pytest", "text": "# Testing with pytest\n\nPytest discovers functions whose names start with test. A plain assert statement is enough: pytest rewrites it to show helpful failure details.\n\n## Fixtures\n\nA fixture is a function marked with the fixture decorator that provides setup data to tests which request it by name."}
+ ],
+ "questions": [
+  {"q": "How do I update a captured variable inside a closure?", "evidence": ["nonlocal keyword"]},
+  {"q": "What does functools.wraps do in a decorator?", "evidence": ["keeps its original name and docstring"]},
+  {"q": "Which status code means resource not found?", "evidence": ["404 status code means the resource was not found"]},
+  {"q": "What is the difference between inner join and left join?", "evidence": ["LEFT JOIN returns every row from the left table"]},
+  {"q": "When should I avoid git rebase?", "evidence": ["Never rebase commits that you have already pushed"]},
+  {"q": "How do I keep data after a container is removed?", "evidence": ["survives when the container is removed"]},
+  {"q": "How can I run coroutines concurrently?", "evidence": ["asyncio.gather to run several coroutines concurrently"]},
+  {"q": "What is a pytest fixture?", "evidence": ["fixture is a function marked with the fixture decorator"]},
+  {"q": "What does a 422 response mean?", "evidence": ["422 status code means the request body failed validation"]},
+  {"q": "What is an index in a database for?", "evidence": ["index speeds up lookups on a column"]}
+ ],
+ "unanswerable": [
+  "What is the capital of Australia?",
+  "How do I bake sourdough bread?"
+ ]
+}

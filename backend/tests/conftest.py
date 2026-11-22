@@ -1,9 +1,25 @@
 import os
+import socket
+import sys
 import tempfile
 import uuid
 
 os.environ.setdefault("SECRET_KEY", "test-secret-key-that-is-at-least-32-characters")
 os.environ["APP_ENV"] = "test"
+
+if sys.platform == "win32":
+    # Windows has no socketpair(): Python emulates it with a loopback TCP connection every time an asyncio event loop is created. Test runs create
+    # thousands of loops, which fills Windows' ephemeral-port table with TIME_WAIT entries; once it is full, creating ANY event loop hangs. asyncio only
+    # needs the pair as an internal wake-up channel, and a connected UDP pair does that job with no handshake and no TIME_WAIT.
+    def _udp_socketpair(*_args, **_kwargs):
+        a, b = socket.socket(socket.AF_INET, socket.SOCK_DGRAM), socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        a.bind(("127.0.0.1", 0))
+        b.bind(("127.0.0.1", 0))
+        a.connect(b.getsockname())
+        b.connect(a.getsockname())
+        return a, b
+
+    socket.socketpair = _udp_socketpair
 
 import httpx  # noqa: E402
 import pytest  # noqa: E402
@@ -21,7 +37,7 @@ _STATEMENT_DIR = tempfile.mkdtemp(prefix="lifeos-test-statements-")
 
 
 def make_settings(**overrides) -> Settings:
-    base = dict(statement_storage_dir=_STATEMENT_DIR, secret_key="test-secret-key-that-is-at-least-32-characters", app_env="test", rate_limit_enabled=False,
+    base = dict(google_oauth_client_id="test-client-id", google_oauth_client_secret="test-client-secret", statement_storage_dir=_STATEMENT_DIR, rag_storage_dir=_STATEMENT_DIR + "-docs", embedding_provider="hash", qdrant_path=":memory:", email_attachment_storage_dir=_STATEMENT_DIR + "-mail", secret_key="test-secret-key-that-is-at-least-32-characters", app_env="test", rate_limit_enabled=False,
                 tool_retry_backoff_seconds=0.0)
     return Settings(_env_file=None, **{**base, **overrides})
 
@@ -113,6 +129,15 @@ async def authed(client):
     response = await register(client)
     assert response.status_code == 201, response.text
     return client
+
+
+@pytest.fixture
+def fake_mail(app):
+    """Replaces the Gmail provider with an in-memory fake (same contract). No test ever contacts Google or sends real mail."""
+    from tests.fakes.fake_mail import FakeProvider
+    fake = FakeProvider()
+    app.state.container.mail.registry.register(fake)
+    return fake
 
 
 @pytest.fixture

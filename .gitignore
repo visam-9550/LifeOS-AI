@@ -9,3 +9,6 @@ node_modules/
 *.log
 frontend/test-results/
 frontend/tsconfig.tsbuildinfo
+
+# runtime data written by the app (embedded Qdrant, uploads): never committed
+backend/data/

@@ -40,6 +40,25 @@ class Database:
         self.financial_insights = db["financial_insights"]
         self.learning_goals = db["learning_goals"]
         self.learning_progress = db["learning_progress"]
+        self.learning_profiles = db["learning_profiles"]
+        self.email_connections = db["email_connections"]
+        self.email_credentials = db["email_credentials"]
+        self.email_oauth_states = db["email_oauth_states"]
+        self.email_drafts = db["email_drafts"]
+        self.email_thread_summaries = db["email_thread_summaries"]
+        self.email_action_items = db["email_action_items"]
+        self.email_execution_logs = db["email_execution_logs"]
+        self.skill_assessments = db["skill_assessments"]
+        self.skill_assessment_results = db["skill_assessment_results"]
+        self.learning_roadmaps = db["learning_roadmaps"]
+        self.learning_lessons = db["learning_lessons"]
+        self.learning_projects = db["learning_projects"]
+        self.coding_submissions = db["coding_submissions"]
+        self.interview_sessions = db["interview_sessions"]
+        self.career_profiles = db["career_profiles"]
+        self.learning_documents = db["learning_documents"]
+        self.learning_chunks = db["learning_chunks"]
+        self.tutor_sessions = db["tutor_sessions"]
         self.memories = db["memories"]
 
     async def ping(self) -> None:
@@ -109,6 +128,26 @@ class Database:
         await self.statement_import_jobs.create_index([(u, asc), ("statement_id", asc)], unique=True, name="uniq_job_per_statement")
         await self.learning_goals.create_index([(u, asc), ("status", asc), ("created_at", desc)], name="user_status_created")
         await self.learning_progress.create_index([(u, asc), ("goal_id", asc), ("created_at", desc)], name="user_goal_created")
+        await self.learning_profiles.create_index([(u, asc)], unique=True, name="uniq_profile_per_user")
+        await self.email_connections.create_index([(u, asc), ("provider", asc), ("email", asc)], unique=True, name="uniq_account")
+        await self.email_credentials.create_index([(u, asc), ("connection_id", asc)], unique=True, name="uniq_credentials")
+        await self.email_oauth_states.create_index([("state_hash", asc)], unique=True, name="uniq_state")
+        await self.email_oauth_states.create_index("expires_at", expireAfterSeconds=0, name="ttl_state")
+        await self.email_drafts.create_index([(u, asc), ("created_at", desc)], name="user_created")
+        await self.email_thread_summaries.create_index([(u, asc), ("connection_id", asc), ("thread_id", asc), ("version", asc)], unique=True, name="uniq_summary")
+        await self.email_action_items.create_index([(u, asc), ("dedupe_key", asc)], unique=True, name="uniq_action")
+        await self.email_action_items.create_index([(u, asc), ("status", asc), ("created_at", desc)], name="user_status_created")
+        await self.email_execution_logs.create_index([(u, asc), ("created_at", desc)], name="user_created")
+        for name in ("skill_assessments", "learning_roadmaps", "learning_projects", "coding_submissions", "interview_sessions",
+                     "learning_documents", "tutor_sessions"):
+            await getattr(self, name).create_index([(u, asc), ("created_at", desc)], name="user_created")
+        await self.skill_assessment_results.create_index([(u, asc), ("skill_key", asc), ("created_at", desc)], name="user_skill_created")
+        await self.skill_assessment_results.create_index([(u, asc), ("assessment_id", asc)], name="user_assessment")
+        await self.learning_roadmaps.create_index([(u, asc), ("goal_id", asc), ("version", desc)], unique=True, name="uniq_roadmap_version")
+        await self.learning_lessons.create_index([(u, asc), ("roadmap_id", asc), ("lesson_id", asc)], unique=True, name="uniq_lesson")
+        await self.career_profiles.create_index([(u, asc)], unique=True, name="uniq_career_per_user")
+        await self.learning_chunks.create_index([(u, asc), ("document_id", asc), ("position", asc)], name="user_doc_position")
+        await self.learning_documents.create_index([(u, asc), ("sha256", asc)], unique=True, name="uniq_document_hash")
         await self.memories.create_index([(u, asc), ("deleted_at", asc), ("category", asc)], name="user_deleted_category")
         # Soft-deleted memories are purged 30 days after deletion (the field is only set on deleted documents).
         await self.memories.create_index("purge_at", expireAfterSeconds=0, name="ttl_purge")

@@ -1,0 +1,19 @@
+"""Real `ProviderStatus` for the permission engine and the tool executor (replaces the always-"not connected" default for email)."""
+from bson import ObjectId
+
+from app.mail.repositories import ConnectionRepository
+
+
+class EmailProviderStatus:
+    """`is_connected(user, "email")` is true while the user has at least one account that is active OR needs re-authorisation.
+
+    A needs-reauth account counts as connected on purpose: the tool then runs and reports the precise problem ("reconnect your account")
+    instead of the misleading "email is not connected". Other providers (calendar, ...) are still reported as not connected."""
+
+    def __init__(self, connections: ConnectionRepository) -> None:
+        self._connections = connections
+
+    async def is_connected(self, user_id: ObjectId, provider: str) -> bool:
+        if provider != "email":
+            return False
+        return bool(await self._connections.usable(user_id))

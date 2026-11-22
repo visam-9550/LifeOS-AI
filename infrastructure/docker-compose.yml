@@ -16,6 +16,14 @@ services:
     # Not published to the host on purpose. Uncomment for local tools such as Compass:
     # ports: ["127.0.0.1:27017:27017"]
 
+  qdrant:
+    image: qdrant/qdrant:v1.20.0   # keep in step with qdrant-client in backend/requirements.txt
+    restart: unless-stopped
+    volumes:
+      - qdrant-data:/qdrant/storage
+    # Not published to the host on purpose (vectors are private to the app). Uncomment for the dashboard:
+    # ports: ["127.0.0.1:6333:6333"]
+
   backend:
     build: ../backend
     restart: unless-stopped
@@ -24,13 +32,18 @@ services:
         required: false
     environment:
       MONGODB_URL: mongodb://mongo:27017
+      QDRANT_URL: http://qdrant:6333
       FRONTEND_ORIGIN: http://localhost:3000
       SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY (>=32 chars) in backend/.env or your shell}
     volumes:
       - statements-data:/app/data/statements   # uploaded statement files (private, never served by the web server)
+      - learning-docs-data:/app/data/learning_docs   # cleaned text of learning documents (private), used to re-index
+      - email-attachments-data:/app/data/email_attachments   # files the user attached to drafts (private, never served)
     depends_on:
       mongo:
         condition: service_healthy
+      qdrant:
+        condition: service_started
     ports:
       - "127.0.0.1:8000:8000"
 
@@ -48,3 +61,6 @@ services:
 volumes:
   mongo-data:
   statements-data:
+  learning-docs-data:
+  email-attachments-data:
+  qdrant-data:

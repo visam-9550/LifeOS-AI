@@ -58,6 +58,52 @@ class Settings(BaseSettings):
     tool_retry_backoff_seconds: float = Field(default=0.5, ge=0)
     rate_limit_execution_per_minute: int = 30
 
+    # --- Module 5: email ---
+    google_oauth_client_id: str | None = None
+    google_oauth_client_secret: SecretStr | None = None
+    google_oauth_redirect_uri: str = "http://localhost:8000/api/v1/email/oauth/gmail/callback"
+    email_encryption_keys: SecretStr | None = None  # comma-separated Fernet keys; the FIRST encrypts, all decrypt (rotation). Unset: derived from secret_key (dev only)
+    email_max_accounts: int = Field(default=3, ge=1, le=10)
+    email_oauth_state_ttl_seconds: int = Field(default=600, ge=60, le=1800)
+    email_page_size: int = Field(default=20, ge=1, le=50)
+    email_search_max_pages: int = Field(default=5, ge=1, le=20)  # hard cap on how much one request may pull from the provider
+    email_thread_max_messages: int = Field(default=30, ge=1, le=100)
+    email_body_max_chars: int = Field(default=12000, ge=1000, le=60000)  # per message, what is kept and what the model may see
+    email_max_recipients: int = Field(default=20, ge=1, le=100)
+    email_attachment_max_bytes: int = Field(default=10 * 1024 * 1024, ge=1024)  # total outgoing attachment size
+    email_attachment_read_max_bytes: int = Field(default=5 * 1024 * 1024, ge=1024)  # largest received attachment we will read
+    email_attachment_storage_dir: str = "data/email_attachments"
+    email_http_timeout_seconds: float = Field(default=20.0, gt=0)
+    email_send_timeout_seconds: float = Field(default=30.0, gt=0)
+    email_followup_days: int = Field(default=3, ge=1, le=60)
+    email_llm_enabled: bool = True
+    email_clamav_host: str | None = None  # optional ClamAV daemon: uploaded attachments are scanned before they are accepted (fail closed if it is down)
+    email_clamav_port: int = Field(default=3310, ge=1, le=65535)
+    email_max_attachments: int = Field(default=5, ge=1, le=20)
+    email_categories: str = "important,work,personal,finance,promotions,updates,meetings,follow_ups,notifications,other"  # comma separated; "other" is always valid
+
+    # --- Module 4: learning (every threshold is explicit and configurable; the LLM never decides a score) ---
+    assessment_min_results: int = Field(default=6, ge=1)  # answers needed before any verified level is shown
+    assessment_min_assessments: int = Field(default=2, ge=1)  # one quiz is never treated as mastery
+    assessment_pass_score: float = Field(default=0.7, gt=0, le=1)
+    knowledge_gap_score: float = Field(default=0.5, gt=0, le=1)
+    adaptive_advance_score: float = Field(default=0.8, gt=0, le=1)
+    adaptive_practice_score: float = Field(default=0.6, gt=0, le=1)
+    adaptive_repeat_score: float = Field(default=0.4, gt=0, le=1)
+    # --- Module 4: documents / RAG ---
+    rag_storage_dir: str = "data/learning_docs"
+    rag_max_upload_bytes: int = Field(default=2 * 1024 * 1024, ge=1024)
+    rag_max_documents_per_user: int = Field(default=50, ge=1)
+    rag_chunk_chars: int = Field(default=1200, ge=200, le=8000)
+    rag_chunk_overlap: int = Field(default=150, ge=0, le=1000)
+    rag_top_k: int = Field(default=5, ge=1, le=20)
+    rag_min_score: float = Field(default=0.15, ge=0, le=1)
+    embedding_provider: str = "auto"  # auto | openai | hash   (hash = offline, no semantic quality; for dev and tests)
+    embedding_model: str = "text-embedding-3-small"
+    qdrant_url: str | None = None  # production: a Qdrant server. Empty: embedded local storage at qdrant_path
+    qdrant_path: str = "data/qdrant"  # ":memory:" keeps vectors in RAM (tests)
+    qdrant_collection_prefix: str = "lifeos_chunks"
+
     # --- Module 3: statement uploads ---
     statement_storage_dir: str = "data/statements"  # outside any web root; mount a volume here in production
     statement_max_bytes: int = Field(default=5 * 1024 * 1024, ge=1024)
@@ -91,6 +137,10 @@ class Settings(BaseSettings):
                 raise ValueError("COOKIE_SECURE must be true in production")
             if self.secret_key.startswith("replace-with"):
                 raise ValueError("SECRET_KEY must be changed from the example value")
+            if self.google_oauth_client_id and not self.email_encryption_keys:
+                raise ValueError("EMAIL_ENCRYPTION_KEYS must be set in production when Google OAuth is configured (email tokens must not depend on SECRET_KEY)")
+            if self.google_oauth_client_id and not self.google_oauth_redirect_uri.startswith("https://"):
+                raise ValueError("GOOGLE_OAUTH_REDIRECT_URI must be an https URL in production")
         return self
 
 

@@ -71,3 +71,16 @@ def test_tracing_is_off_by_default_and_flags_a_missing_key():
     assert half.enabled is False and "LANGSMITH_API_KEY" in (half.problem or "")
     on = tracing_status({"LANGSMITH_TRACING": "true", "LANGSMITH_API_KEY": "k", "LANGSMITH_PROJECT": "lifeos"})
     assert on.enabled and on.project == "lifeos" and on.problem is None
+
+
+def test_production_requires_a_dedicated_email_key_and_an_https_redirect_when_google_is_configured():
+    import pytest
+    from pydantic import ValidationError
+    from app.core.config import Settings
+    base = dict(_env_file=None, secret_key="a" * 40, app_env="production", cookie_secure=True, google_oauth_client_id="id", google_oauth_client_secret="s")
+    with pytest.raises(ValidationError, match="EMAIL_ENCRYPTION_KEYS"):
+        Settings(**base, google_oauth_redirect_uri="https://app.example.com/cb")
+    with pytest.raises(ValidationError, match="https"):
+        Settings(**base, email_encryption_keys="k", google_oauth_redirect_uri="http://app.example.com/cb")
+    assert Settings(**base, email_encryption_keys="k", google_oauth_redirect_uri="https://app.example.com/cb").google_oauth_client_id == "id"
+    assert Settings(_env_file=None, secret_key="a" * 40, app_env="production", cookie_secure=True).google_oauth_client_id is None  # no Google, no requirement

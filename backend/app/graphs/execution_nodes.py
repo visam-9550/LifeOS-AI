@@ -43,8 +43,11 @@ class ExecutionNodes:
             self._planning.revalidate(state["plan"])
         except ExecutionError as exc:
             return await self._planning_failed(state, exc)
-        record = await self._executions.register(user_id=user_id, conversation_id=conversation_id,
-                                                 user_message_id=message_id, plan=state["plan"])
+        try:
+            record = await self._executions.register(user_id=user_id, conversation_id=conversation_id,
+                                                     user_message_id=message_id, plan=state["plan"])
+        except ExecutionError as exc:  # e.g. a tool's bind hook refused the plan
+            return await self._planning_failed(state, exc)
         return {"execution_id": str(record.id), "execution_state": record.status}
 
     async def authorize_plan(self, state: AssistantState) -> dict[str, Any]:

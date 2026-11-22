@@ -207,6 +207,66 @@ class CategoryInUseError(ExecutionError):
     status_code, code, message, user_error = 409, "category_in_use", "That category is still in use.", True
 
 
+class ProfileNotFoundError(ExecutionError):
+    status_code, code, message, user_error = 404, "learning_profile_not_found", "You don't have a learning profile yet. Create one first.", True
+
+
+class ProfileExistsError(ExecutionError):
+    status_code, code, message, user_error = 409, "learning_profile_exists", "You already have a learning profile. Update it instead.", True
+
+
+class ProfileConflictError(ExecutionError):
+    status_code, code, message, user_error = 409, "learning_profile_conflict", "Your profile changed at the same time. Please try again.", True
+
+
+class AssessmentSubmittedError(ExecutionError):
+    status_code, code, message, user_error = 409, "assessment_already_submitted", "That assessment was already submitted. Start a new one to try again.", True
+
+
+class LearningConflictError(ExecutionError):
+    status_code, code, message, user_error = 409, "learning_conflict", "That changed at the same time. Please try again.", True
+
+
+class DocumentError(ExecutionError):
+    status_code, code, message, user_error = 422, "document_rejected", "That document could not be used.", True
+
+
+class EmailNotConfiguredError(AppError):
+    status_code, code, message = 503, "email_provider_not_configured", "Email is not set up on this server yet (no Google OAuth client is configured)."
+
+
+class EmailOAuthStateError(AppError):
+    status_code, code, message = 400, "email_oauth_invalid_state", "That sign-in link is invalid or expired. Start connecting your account again."
+
+
+class EmailReauthRequiredError(ExecutionError):
+    status_code, code, message, user_error = 409, "email_reauth_required", "Your email connection expired or was revoked. Reconnect the account to continue.", True
+
+
+class EmailScopeError(ExecutionError):
+    status_code, code, message, user_error = 403, "email_scope_missing", "This account was connected without permission for that. Reconnect it and allow it.", True
+
+
+class EmailProviderUnavailableError(ExecutionError):
+    status_code, code, message = 502, "email_provider_unavailable", "The email provider could not be reached. Nothing was changed. Please try again."
+
+
+class EmailRateLimitedError(ExecutionError):
+    status_code, code, message = 429, "email_provider_rate_limited", "The email provider is limiting requests. Please wait a moment and try again."
+
+
+class EmailSendUnknownError(ExecutionError):
+    status_code, code, message = 502, "email_send_outcome_unknown", "The send request may or may not have gone through. It was NOT retried: check your Sent folder."
+
+
+class EmailAccountError(ExecutionError):
+    status_code, code, message, user_error = 422, "email_account_unusable", "I could not pick an email account for that.", True
+
+
+class EmailStateError(ExecutionError):
+    status_code, code, message, user_error = 409, "email_draft_state", "That draft is not in a state where this can be done.", True
+
+
 class ExecutionStateError(ExecutionError):
     status_code, code, message, user_error = 409, "invalid_execution_state", "This operation is not in a state that allows that.", True
 

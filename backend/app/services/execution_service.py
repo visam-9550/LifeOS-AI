@@ -83,6 +83,7 @@ class ExecutionService:
     async def register(self, *, user_id: ObjectId, conversation_id: ObjectId, user_message_id: ObjectId,
                        plan: ExecutionPlan) -> ExecutionRecord:
         """Persist the validated plan and create the execution (idempotent per user message)."""
+        plan = await self._bind(user_id, plan)
         record, created = await self._executions.create(
             user_id=user_id, conversation_id=conversation_id, user_message_id=user_message_id,
             intent=plan.primary_intent.value, plan=plan, plan_hash=plan.compute_hash(str(user_id)),
@@ -91,6 +92,26 @@ class ExecutionService:
             audit("execution_created", user_id=str(user_id), execution_id=str(record.id),
                   conversation_id=str(conversation_id), steps=len(plan.steps), requires_confirmation=plan.requires_confirmation)
         return record
+
+    async def _bind(self, user_id: ObjectId, plan: ExecutionPlan) -> ExecutionPlan:
+        """Let tools that declare a `bind` hook resolve their input against current state before the plan is hashed (see ToolSpec.bind)."""
+        steps = []
+        changed = False
+        for step in plan.steps:
+            spec = self._tools.get_action(step.agent, step.action)
+            if spec.bind is not None:
+                bound = await spec.bind(user_id, self._planning._parse_input(spec, step.input), plan)
+                step = step.model_copy(update={"input": bound.model_dump(mode="json"), "description": spec.describe_step(bound)})
+                changed = True
+            steps.append(step)
+        return plan.model_copy(update={"steps": steps}) if changed else plan
+
+    async def start_direct(self, user_id: ObjectId, plan: ExecutionPlan) -> ExecutionRecord:
+        """Start an execution from a UI action (no chat message) through the SAME lifecycle: register (+bind) -> authorize -> confirmation.
+        The execution gets a synthetic conversation/message id (equal to each other: that is how direct executions are recognised)."""
+        marker = ObjectId()
+        record = await self.register(user_id=user_id, conversation_id=marker, user_message_id=marker, plan=plan)
+        return await self.authorize(user_id, record.id)
 
     async def record_planning_failure(self, *, user_id: ObjectId, conversation_id: ObjectId, user_message_id: ObjectId,
                                       intent: Intent, error: AppError) -> ExecutionRecord:
@@ -372,6 +393,8 @@ class ExecutionService:
 
     async def _post_outcome(self, record: ExecutionRecord) -> None:
         """Make confirm/cancel outcomes visible in the conversation. Never fails the request."""
+        if record.conversation_id == record.user_message_id:
+            return  # started from the UI (see start_direct): there is no conversation to post into
         try:
             text = self.render_message(record)
             out = self._to_out(record, None).model_dump(mode="json")

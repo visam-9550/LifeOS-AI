@@ -5,6 +5,7 @@ reports the state at startup so it is never a surprise. Traces include prompts, 
 tracing sends that data to a third party; see docs/module3-security.md before turning it on outside development.
 """
 import os
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 _TRUE = {"1", "true", "yes", "on"}
@@ -27,3 +28,16 @@ def tracing_status(env: dict[str, str] | None = None) -> TracingStatus:
     if not key:
         return TracingStatus(False, project, "Tracing is switched on but no LANGSMITH_API_KEY is set: traces will fail to upload.")
     return TracingStatus(True, project or "default", None)
+
+
+@contextmanager
+def private_trace():
+    """Switch tracing OFF for the calls inside the block. Used around every LLM call that sees email content: traces would otherwise
+    carry message bodies and addresses to a third party. A no-op when tracing is not on or the library is unavailable."""
+    try:
+        from langsmith import tracing_context
+    except Exception:  # pragma: no cover
+        yield
+        return
+    with tracing_context(enabled=False):
+        yield

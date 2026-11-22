@@ -17,7 +17,7 @@ from app.repositories.message_repository import MessageRepository
 from app.repositories.category_repository import CategoryRepository, CategoryRuleRepository
 from app.repositories.finance_repository import BudgetRepository, SavingsGoalRepository, TransactionRepository
 from app.repositories.insight_repository import InsightRepository
-from app.repositories.learning_repository import LearningGoalRepository, LearningProgressRepository
+from app.repositories.learning_repository import LearningGoalRepository, LearningProfileRepository, LearningProgressRepository
 from app.repositories.memory_repository import MemoryRepository
 from app.repositories.statement_repository import ImportJobRepository, StatementRepository
 from app.repositories.planner_repository import ReminderRepository, TaskRepository
@@ -37,6 +37,42 @@ from app.services.finance_service import FinanceService
 from app.services.goal_service import GoalService
 from app.services.insight_explainer import InsightExplainer
 from app.services.insights_service import InsightsService
+from app.repositories.owned import OwnedRepository
+from app.services.learning.assessment_service import AssessmentService
+from app.learning.rag.embeddings import build_embedder
+from app.learning.rag.retriever import Retriever
+from app.learning.rag.vector_store import QdrantStore
+import httpx
+
+from app.mail.crypto import TokenCipher
+from app.mail.providers.gmail import GmailProvider
+from app.mail.providers.registry import EmailProviderRegistry
+from app.mail.repositories import ConnectionRepository, CredentialRepository, OAuthStateRepository
+from app.repositories.owned import OwnedRepository
+from app.services.mail.account_service import AccountService
+from app.services.mail.action_service import ActionService
+from app.mail.scanner import build_scanner
+from app.services.mail.attachment_service import AttachmentService
+from app.services.mail.audit_log import MailAudit
+from app.services.mail.followup_service import FollowUpService, MailInsights
+from app.services.mail.classifier_service import ClassifierService
+from app.services.mail.draft_service import DraftService
+from app.services.mail.send_service import SendService
+from app.services.mail.thread_service import ThreadService
+from app.services.mail.search_service import SearchService
+from app.services.mail.status import EmailProviderStatus
+from app.services.mail.suite import MailSuite
+from app.services.mail.token_manager import TokenManager
+from app.services.learning.adaptive_service import AdaptiveService
+from app.services.learning.career_service import CareerService
+from app.services.learning.coding_service import CodingService
+from app.services.learning.document_service import DocumentService
+from app.services.learning.interview_service import InterviewService
+from app.services.learning.lesson_service import LessonService, OverviewService
+from app.services.learning.tutor_service import TutorService
+from app.services.learning.profile_service import AssessmentRecorder, ProfileService
+from app.services.learning.roadmap_service import RoadmapService
+from app.services.learning.suite import LearningSuite
 from app.services.learning_content import LearningContentGenerator
 from app.services.learning_service import LearningService
 from app.services.llm_service import LLMProvider, build_llm_service
@@ -85,6 +121,9 @@ class Container:
     insights_service: InsightsService
     memory_service: MemoryService
     learning_service: LearningService
+    learning_profile_service: ProfileService
+    learning: LearningSuite
+    mail: MailSuite
 
 
 
@@ -118,12 +157,60 @@ def build_container(settings: Settings, db: Database, llm: LLMProvider | None = 
         categorization=categorization, files=LocalFileStore(settings.statement_storage_dir), parsers=default_registry())
     memory_service = MemoryService(MemoryRepository(db))
     learning_service = LearningService(LearningGoalRepository(db), LearningProgressRepository(db), LearningContentGenerator(llm))
+    profile_repo = LearningProfileRepository(db)
+    learning_profile_service = ProfileService(profile_repo)
+    progress_repo = LearningProgressRepository(db)
+    roadmap_service = RoadmapService(OwnedRepository(db.learning_roadmaps), progress_repo, learning_service, learning_profile_service, llm)
+    assessments_repo = OwnedRepository(db.skill_assessments)
+    embedder, vector_store = build_embedder(settings), QdrantStore(settings)
+    docs_repo, chunks_repo = OwnedRepository(db.learning_documents), OwnedRepository(db.learning_chunks)
+    retriever = Retriever(settings, embedder, vector_store, docs_repo, chunks_repo)
+    career_service = CareerService(OwnedRepository(db.career_profiles), learning_profile_service, learning_service, llm)
+    lesson_service = LessonService(settings, roadmap_service, OwnedRepository(db.learning_lessons), progress_repo, llm)
+    learning_suite = LearningSuite(
+        profile=learning_profile_service,
+        assessments=AssessmentService(settings, assessments_repo, OwnedRepository(db.skill_assessment_results),
+                                      AssessmentRecorder(profile_repo), llm),
+        roadmaps=roadmap_service,
+        lessons=lesson_service,
+        documents=DocumentService(settings, docs_repo, chunks_repo, LocalFileStore(settings.rag_storage_dir), embedder, vector_store),
+        retriever=retriever, store=vector_store,
+        adaptive=AdaptiveService(settings, roadmap_service, learning_service, learning_profile_service, progress_repo, assessments_repo,
+                                 OwnedRepository(db.skill_assessment_results), OwnedRepository(db.learning_roadmaps)),
+        coding=CodingService(OwnedRepository(db.coding_submissions), OwnedRepository(db.learning_projects), learning_service,
+                             learning_profile_service, llm),
+        career=career_service, interviews=InterviewService(OwnedRepository(db.interview_sessions), career_service, llm),
+        tutor=TutorService(settings, OwnedRepository(db.tutor_sessions), learning_profile_service, lesson_service, retriever, llm),
+        overview=OverviewService(LearningGoalRepository(db), roadmap_service, OwnedRepository(db.learning_progress), assessments_repo,
+                                 learning_profile_service))
+    mail_http = httpx.AsyncClient(follow_redirects=False)
+    mail_connections = ConnectionRepository(db.email_connections)
+    mail_credentials = CredentialRepository(db.email_credentials, TokenCipher.from_settings(settings))
+    mail_registry = EmailProviderRegistry()
+    mail_tokens = TokenManager(mail_connections, mail_credentials, mail_registry)
+    mail_registry.register(GmailProvider(settings, mail_http, mail_tokens))
+    mail_accounts = AccountService(settings, mail_connections, mail_credentials, OAuthStateRepository(db.email_oauth_states), mail_registry)
+    mail_audit = MailAudit(OwnedRepository(db.email_execution_logs))
+    mail_search = SearchService(settings, mail_accounts, mail_registry, mail_audit)
+    mail_suite = MailSuite(registry=mail_registry, tokens=mail_tokens, connections=mail_connections, credentials=mail_credentials, http=mail_http,
+                           accounts=mail_accounts, audit_log=mail_audit, search=mail_search)
+    mail_suite.threads = ThreadService(settings, mail_search, OwnedRepository(db.email_thread_summaries), mail_audit, llm)
+    mail_suite.classifier = ClassifierService(settings, mail_search, OwnedRepository(db.email_thread_summaries), mail_audit, llm)
+    mail_suite.actions = ActionService(mail_search, OwnedRepository(db.email_action_items), planner_service, users, mail_audit, llm)
+    mail_suite.drafts = DraftService(settings, OwnedRepository(db.email_drafts), mail_accounts, mail_search, LocalFileStore(settings.email_attachment_storage_dir), mail_audit, llm,
+                                     actions=mail_suite.actions)
+    mail_suite.sender = SendService(mail_suite.drafts, OwnedRepository(db.email_drafts), mail_accounts, mail_search, mail_audit)
+    mail_suite.attachments = AttachmentService(settings, mail_search, mail_suite.drafts, OwnedRepository(db.email_drafts), LocalFileStore(settings.email_attachment_storage_dir),
+                                               build_scanner(settings), mail_audit, llm)
+    mail_suite.followups = FollowUpService(settings, mail_search, mail_suite.actions, mail_audit)
+    mail_suite.insights = MailInsights(settings, mail_search, OwnedRepository(db.email_thread_summaries), OwnedRepository(db.email_drafts), OwnedRepository(db.email_action_items))
     register_default_tools(tools, planner=planner_service, finance=finance_service, memory=memory_service,
                            learning=learning_service, categorization=categorization,
                            budgets=budget_service, analytics=analytics_service, recurring=recurring_service,
-                           statements=statement_service, goals=goal_service, insights=insights_service)
+                           statements=statement_service, goals=goal_service, insights=insights_service,
+                           learning_profile=learning_profile_service, learning_suite=learning_suite, mail_suite=mail_suite)
     agents = AgentRegistry(settings, tools)
-    providers = providers or NoProvidersConnected()
+    providers = providers or EmailProviderStatus(mail_connections)
     executions_repo, confirmations = ExecutionRepository(db), ConfirmationRepository(db)
     planning = PlanningService(settings, llm, tools, agents)
     permissions = PermissionService(tools=tools, agents=agents, users=users, confirmations=confirmations,
@@ -133,6 +220,7 @@ def build_container(settings: Settings, db: Database, llm: LLMProvider | None = 
                                          messages=messages, conversations=conversations, tools=tools, agents=agents,
                                          permissions=permissions, executor=executor, planning=planning,
                                          users=users)
+    mail_suite.sender.attach(execution_service, planning)
     execution_nodes = ExecutionNodes(planning=planning, executions=execution_service)
 
     def is_executable(intent) -> bool:
@@ -149,4 +237,4 @@ def build_container(settings: Settings, db: Database, llm: LLMProvider | None = 
                      execution_service=execution_service, planner_service=planner_service,
                      finance_service=finance_service, categorization_service=categorization, budget_service=budget_service, analytics_service=analytics_service,
                      recurring_service=recurring_service, statement_service=statement_service, goal_service=goal_service, insights_service=insights_service, memory_service=memory_service,
-                     learning_service=learning_service)
+                     learning_service=learning_service, learning_profile_service=learning_profile_service, learning=learning_suite, mail=mail_suite)

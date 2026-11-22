@@ -72,6 +72,7 @@ class ScriptedLLM:
         self.fail_complete: Exception | None = None
         self.invalid_structured_calls = 0  # raise InvalidLLMOutputError for the next N structured calls
         self.title = "Understanding Test Topics"
+        self.tutor_reply = "Here is an explanation."  # what the tutor "says" (prompts that contain a HINT POLICY)
         self.insight_explanation = ""  # what the model "writes" when asked to explain a financial insight (tests set this)
         self.classifier = keyword_classifier
         self.plan_draft: PlanDraft | None = None  # Module 2: what the planner LLM "proposes" (tests set this)
@@ -103,6 +104,8 @@ class ScriptedLLM:
         if self.fail_complete:
             raise self.fail_complete
         text = " ".join(str(m.content) for m in messages)
+        if "HINT POLICY" in text:  # Module 4: tutor turn
+            return self.tutor_reply
         if "<facts>" in text:  # Module 3: insight explanation request (the prompt wraps the computed facts in <facts> tags)
             return self.insight_explanation
         # Keyed on the current prompt wording in app/prompts/system_prompt.py (TITLE_PROMPT / SUMMARY_PROMPT).

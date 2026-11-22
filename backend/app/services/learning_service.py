@@ -26,7 +26,39 @@ class LearningService:
     # ------------------------------------------------------------------ goals
     async def create_goal(self, user_id: ObjectId, data: s.GoalCreateIn) -> LearningGoal:
         return await self._goals.create(user_id, {"topic": data.topic, "level": data.level, "hours_per_week": data.hours_per_week,
-                                                  "target_date": data.target_date[:10] if data.target_date else None})
+                                                  "target_date": data.target_date[:10] if data.target_date else None,
+                                                  "target_role": data.target_role, "skills": data.skills, "priority": data.priority})
+
+    async def update_goal(self, user_id: ObjectId, data: s.GoalPatchIn) -> LearningGoal:
+        """Change only what was sent. Archived/completed goals are still found by id so they can be reopened."""
+        ref = data.goal
+        if is_object_id(ref):
+            goal = await self._goals.get(user_id, ObjectId(ref.strip()))
+            if goal is None:
+                raise RecordNotFoundError()
+        else:
+            goal = choose_one(await self._goals.find_by_topic(user_id, ref), ref, "learning goal", lambda g: g.topic)
+        fields: dict[str, Any] = {}
+        sent = data.model_fields_set
+        for name in ("topic", "level", "hours_per_week", "target_role", "skills", "priority", "status"):
+            if name in sent and getattr(data, name) is not None and getattr(data, name) != getattr(goal, name):
+                fields[name] = getattr(data, name)
+        if "target_role" in sent and data.target_role is not None and not data.target_role.strip():
+            fields.pop("target_role", None)  # an empty value means "clear the role", never a stored empty string
+            if goal.target_role is not None:
+                fields["target_role"] = None
+        if data.clear_target_date and data.target_date is not None:
+            raise ToolValidationError("Set or clear the target date, not both.")
+        if data.clear_target_date and goal.target_date is not None:
+            fields["target_date"] = None
+        elif data.target_date and data.target_date[:10] != goal.target_date:
+            fields["target_date"] = data.target_date[:10]
+        if not fields:
+            return goal
+        updated = await self._goals.set_fields(user_id, goal.id, fields)
+        if updated is None:
+            raise RecordNotFoundError()
+        return updated
 
     async def list_goals(self, user_id: ObjectId) -> list[LearningGoal]:
         return await self._goals.all_active(user_id)
