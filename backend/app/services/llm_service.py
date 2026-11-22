@@ -56,6 +56,9 @@ class LangChainLLM:
     async def structured(self, schema: type[T], messages: list[BaseMessage]) -> T:
         kwargs = {"method": self._structured_method} if self._structured_method else {}
         runnable = self._model.with_structured_output(schema, **kwargs)
+        name_run = getattr(runnable, "with_config", None)  # readable run names in LangSmith (a no-op unless tracing is on)
+        if callable(name_run):
+            runnable = name_run({"run_name": f"structured:{schema.__name__}", "tags": ["lifeos"]})
         last_error: Exception | None = None
         for _ in range(STRUCTURED_ATTEMPTS):  # one retry for malformed structured output
             try:
@@ -65,7 +68,9 @@ class LangChainLLM:
                 return result if isinstance(result, schema) else schema.model_validate(result)
             except (ValidationError, OutputParserException, ValueError, TypeError) as exc:
                 last_error = exc
-                logger.warning("invalid structured output (%s)", type(exc).__name__)
+                # Field paths and error kinds only: values may contain the user's private text.
+                where = [(".".join(str(p) for p in e["loc"]), e["type"]) for e in exc.errors()][:6] if callable(getattr(exc, "errors", None)) else ""
+                logger.warning("invalid structured output (%s) %s", type(exc).__name__, where)
             except AppError:
                 raise
             except Exception as exc:  # provider / network / timeout
