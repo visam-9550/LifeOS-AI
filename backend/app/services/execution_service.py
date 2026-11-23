@@ -329,6 +329,11 @@ class ExecutionService:
             return "\n\n".join(parts) + notes
         if status is ExecutionState.FAILED:
             reason = (record.error or {}).get("message") or "That didn't work."
+            if (record.error or {}).get("code") == "authorization_failed" and "explicitly ask" in reason:
+                # Not a failure: the user only mentioned something. Say nothing was changed and how to go ahead.
+                what = "; ".join(s.description for s in self._steps_in_order(record)) if record.plan else "that"
+                return (f"I haven't changed anything, because you only mentioned it. {what}\n\n"
+                        "If you want me to go ahead, ask me directly, for example: \"Record it\" or \"Add that expense\".") + notes
             if any(s.error_message for s in record.steps.values()) and record.plan:
                 reason += "\n" + "\n".join(f"- {s.description}: {s.error_message}" for s in self._steps_in_order(record)
                                            if s.status == StepState.FAILED.value and s.error_message)

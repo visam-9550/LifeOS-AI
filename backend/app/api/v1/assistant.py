@@ -1,5 +1,6 @@
 import json
 from collections.abc import AsyncIterator
+from pprint import pprint
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
@@ -38,7 +39,7 @@ async def chat_stream(payload: ChatRequest, user: User = Depends(current_user),
     service = container.assistant_service
     # Ownership/validation errors happen here, before the stream starts, so they return proper HTTP statuses.
     conversation = await service.resolve_conversation(user, payload)
-
+    pprint(f"chat_stream: user={user.id} conversation={conversation.id} payload={payload}")
     async def events() -> AsyncIterator[str]:
         async for event in service.stream_events(user, payload, conversation):
             kind = event["type"]

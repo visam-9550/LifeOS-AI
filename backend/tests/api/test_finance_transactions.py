@@ -44,6 +44,8 @@ async def test_expense_is_recorded_only_when_the_user_asks_and_carries_provenanc
                         step("s1", "FINANCE", "CREATE_EXPENSE", amount="450", currency="INR", category="groceries"), action=False)
     assert mention["execution"]["error_code"] == "authorization_failed"  # merely mentioning spending records nothing
     assert await db.financial_transactions.count_documents({}) == 0
+    reply = mention["response"]
+    assert "haven't changed anything" in reply and "Record it" in reply  # a hint, not a dead-end "I couldn't do that"
     asked = await run(authed, llm, "Record that I spent Rs 450 on groceries today.",
                       step("s1", "FINANCE", "CREATE_EXPENSE", amount="450", currency="INR", category="groceries",
                            description="Big Bazaar", notes="weekly shop", date=day()))

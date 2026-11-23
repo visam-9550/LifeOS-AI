@@ -243,7 +243,7 @@ def register(registry: ToolRegistry, svc: FinanceService, categorization: Catego
         ToolSpec("finance_create_expense", "CREATE_EXPENSE", F, "Record an expense the user explicitly reports", f.TransactionIn,
                  f.TransactionItem, create_expense, Cat.INTERNAL_WRITE,
                  render=lambda o: f"Recorded expense of {o.display} for {o.category} on {o.date}.",
-                 describe=lambda i: f"Record expense of {money(i)} for {i.category}"),
+                 describe=lambda i: f"Record expense of {money(i)}" + (f" for {i.category}" if i.category else (f" ({i.description})" if i.description else ""))),
         ToolSpec("finance_create_income", "CREATE_INCOME", F, "Record income the user explicitly reports", f.TransactionIn,
                  f.TransactionItem, create_income, Cat.INTERNAL_WRITE,
                  render=lambda o: f"Recorded income of {o.display} ({o.category}) on {o.date}.",
