@@ -1,6 +1,6 @@
 // Mirrors backend/app/schemas/mail_drafts.py, mail_send.py, mail_extras.py and the history shapes in mail_read.py (docs/module5-api.md).
 
-export type Tone = "professional" | "formal" | "friendly" | "concise" | "persuasive" | "polite" | "technical";
+export type Tone = "professional" | "formal" | "friendly" | "concise" | "persuasive" | "polite" | "technical" | "casual" | "apologetic";
 export type Length = "short" | "medium" | "long";
 export type DraftStatus = "GENERATED" | "PENDING_REVIEW" | "APPROVED" | "SENDING" | "SENT" | "FAILED" | "CANCELLED" | "UNKNOWN";
 export type DraftOrigin = "ai_generated" | "user_written" | "ai_rewritten";
@@ -11,6 +11,8 @@ export type SendOutcome = "sent" | "failed" | "unknown" | "not_sent";
 export interface Recipient { email: string; name?: string | null }
 export interface AttachmentRef { id: string; filename: string; content_type: string; size: number; warning?: string | null }
 export interface Issue { code: string; message: string; blocking: boolean }
+
+export interface DraftStructure { greeting: string; body: string[]; closing: string | null; signature: string }
 
 export interface Draft {
   id: string;
@@ -26,6 +28,8 @@ export interface Draft {
   body: string;
   thread_id?: string | null;
   tone?: string | null;
+  reply_mode?: string | null; // generate | improve (AI-written replies)
+  structure?: DraftStructure | null; // how an AI-written email is laid out; null once the text was edited by hand
   attachments: AttachmentRef[];
   warnings: string[];
   open_questions: string[];

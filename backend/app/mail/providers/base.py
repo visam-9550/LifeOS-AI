@@ -195,3 +195,7 @@ class EmailProvider(ABC):
 
     @abstractmethod
     async def find_sent(self, account: AccountRef, client_message_id: str) -> SendResult | None: ...
+
+    async def mailbox_counts(self, account: AccountRef) -> dict[str, int]:
+        """Totals the provider keeps itself: all_mail, inbox, inbox_unread, starred, sent, drafts. Missing keys mean "not known"."""
+        return {}

@@ -131,3 +131,13 @@ class InsightsOut(BaseModel):
 class AttachmentAddedOut(BaseModel):
     draft: DraftOut
     attachment: DraftAttachmentOut
+
+
+class MailCountsOut(BaseModel):
+    """Numbers for the folders and tabs. `null` means "not known right now" (never a guess)."""
+    account: str
+    mailbox: dict[str, int] = {}  # all_mail, inbox, inbox_unread, starred, sent, drafts: the provider's own exact totals
+    action_items: int | None = None  # open action items found in your mail
+    drafts: int | None = None  # LifeOS drafts not yet sent or cancelled
+    important: int | None = None  # important emails that match your preferences (recently rated)
+    follow_ups: int | None = None  # conversations waiting for your reply or theirs (recalculated every few minutes)

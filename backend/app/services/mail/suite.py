@@ -22,10 +22,13 @@ class MailSuite:
     search: Any = None
     threads: Any = None
     classifier: Any = None
+    preferences: Any = None
+    priority: Any = None
     actions: Any = None
     drafts: Any = None
     sender: Any = None
     attachments: Any = None
     followups: Any = None
     insights: Any = None
+    counts: Any = None
     audit_log: Any = None

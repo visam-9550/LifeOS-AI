@@ -3,6 +3,7 @@
 Searches are built from validated fields (never a model-written query), return at most one provider page per call, and every call is
 audited. Nothing here copies mail into MongoDB: results are read from the provider and handed back.
 """
+import asyncio
 from typing import Any
 
 from bson import ObjectId
@@ -79,6 +80,21 @@ class SearchService:
         account = await self._accounts.resolve(user_id, account_hint)
         async with self._audit.track(user_id, "get_message", account, message_id=message_id):
             return account, await self._provider().get_message(account, message_id)
+
+    async def mailbox_counts(self, user_id: ObjectId, account_hint: str | None = None) -> tuple[AccountRef, dict[str, int]]:
+        account = await self._accounts.resolve(user_id, account_hint)
+        async with self._audit.track(user_id, "mailbox_counts", account):
+            return account, await self._provider().mailbox_counts(account)
+
+    async def get_messages(self, user_id: ObjectId, account: AccountRef, ids: list[str], *, concurrency: int = 6) -> list[Message]:
+        """Several messages by id for an already-resolved account, a few at a time (bounded by the caller's id list). Each read is audited."""
+        gate = asyncio.Semaphore(concurrency)
+
+        async def one(mid: str) -> Message:
+            async with gate:
+                async with self._audit.track(user_id, "get_message", account, message_id=mid):
+                    return await self._provider().get_message(account, mid)
+        return list(await asyncio.gather(*(one(i) for i in ids)))
 
     async def get_thread(self, user_id: ObjectId, thread_id: str, account_hint: str | None = None) -> tuple[AccountRef, Thread]:
         check_id(thread_id, "conversation")

@@ -18,7 +18,8 @@ from app.core.tracing import private_trace
 from app.mail.mime import new_message_id, parse_address
 from app.mail.providers.base import AccountRef, DraftPayload, EmailAddress, OutgoingAttachment
 from app.mail.safety import email_block, prepare_for_model, risky_attachment
-from app.prompts.mail import DRAFT_SYSTEM, DRAFT_USER, REWRITE_SYSTEM, SUBJECT_SYSTEM
+from app.mail.replyformat import FACTS, assemble_reply, body_facts, body_text, describe, facts
+from app.prompts.mail import DRAFT_SYSTEM, DRAFT_USER, IMPROVE_SYSTEM, IMPROVE_USER, REWRITE_SYSTEM, SUBJECT_SYSTEM
 from app.repositories.owned import OwnedRepository
 from app.schemas import mail_drafts as d
 from app.services.llm_service import LLMProvider
@@ -32,7 +33,6 @@ EDITABLE = {"GENERATED", "PENDING_REVIEW", "APPROVED", "FAILED", "CANCELLED"}
 SENDABLE = {"GENERATED", "PENDING_REVIEW", "APPROVED", "FAILED"}
 PLACEHOLDER = re.compile(r"\[[A-Za-z][A-Za-z0-9 /_'.-]{1,40}\]")
 ATTACH_WORDS = re.compile(r"\b(attached|attachment|enclosed)\b", re.I)
-FACTS = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+|https?://\S+|\d[\d,.:/-]*\d|\d")
 LENGTH_HINT = {"short": "2-4 sentences", "medium": "one or two short paragraphs", "long": "a thorough message of several paragraphs"}
 REWRITE_HINT = {"grammar": "Fix grammar, spelling and punctuation only. Keep the wording and tone.", "tone": "Change the tone as requested; keep every fact.",
                 "shorten": "Make it shorter while keeping every essential fact.", "expand": "Expand it with clearer sentences; add NO new facts.",
@@ -57,7 +57,7 @@ def addr_out(a: dict[str, Any]) -> d.RecipientOut:
 
 class DraftService:
     def __init__(self, settings: Settings, drafts: OwnedRepository, accounts: AccountService, search: SearchService, files: LocalFileStore, audit: MailAudit,
-                 llm: LLMProvider, actions: Any = None) -> None:
+                 llm: LLMProvider, actions: Any = None, prefs: Any = None) -> None:
         self._s = settings
         self._drafts = drafts
         self._accounts = accounts
@@ -66,6 +66,7 @@ class DraftService:
         self._audit = audit
         self._llm = llm
         self._actions = actions  # ActionService (optional): lets a follow-up draft start from an extracted action item
+        self._prefs = prefs  # PreferenceService (optional): the user's reply name and signature
 
     # ------------------------------------------------------------------ helpers
     def _people(self, values: list[str], field: str) -> list[dict[str, Any]]:
@@ -92,6 +93,32 @@ class DraftService:
                 raise
             return None
 
+    async def _identity(self, user_id: ObjectId, account: AccountRef | None) -> tuple[str | None, str | None]:
+        """(name, signature block) for signing a reply: the user's saved settings first, then the connected account's display name. Never invented."""
+        if account is None:
+            return None, None
+        name = signature = None
+        if self._prefs is not None:
+            try:
+                prefs, _ = await self._prefs.load(user_id, account.connection_id)
+                name, signature = prefs.reply_name, prefs.reply_signature
+            except Exception:  # a signature is a nicety: never fail a draft over it
+                pass
+        if not name:
+            try:
+                conn = await self._accounts.connection(user_id, ObjectId(account.connection_id))
+            except Exception:  # noqa: BLE001
+                conn = None
+            name = " ".join(str((conn or {}).get("name") or "").split())[:60] or None
+        return name, signature
+
+    @staticmethod
+    def _recipient_label(to: list[dict[str, Any]]) -> str:
+        first = to[0] if to else None
+        if not first:
+            return "(not known yet)"
+        return " ".join(str(first.get("name") or "").split())[:60] or "(name unknown: use a plain greeting)"
+
     async def _doc(self, user_id: ObjectId, ref: str) -> dict[str, Any]:
         doc = await self._drafts.get(user_id, ObjectId(ref)) if is_object_id(ref) else None
         if doc is None:
@@ -100,7 +127,8 @@ class DraftService:
 
     async def _save_new(self, user_id: ObjectId, fields: dict[str, Any]) -> dict[str, Any]:
         fields.setdefault("attachments", [])
-        fields.update(status="GENERATED", version=1, client_message_id=new_message_id(), previous=None, provider_draft_id=None, provider_saved=False, provider_stale=False,
+        fields.setdefault("previous", None)
+        fields.update(status="GENERATED", version=1, client_message_id=new_message_id(), provider_draft_id=None, provider_saved=False, provider_stale=False,
                       send=None, execution_id=None, approved_hash=None)
         fields["content_hash"] = content_hash(fields)
         doc = await self._drafts.insert(user_id, fields)
@@ -167,18 +195,53 @@ class DraftService:
             context += (f"\n\nThe follow-up is about this action item the owner is tracking: \"{prepare_for_model(item['text'], 300)}\" "
                         f"(from this text: \"{prepare_for_model(item['quote'], 300)}\"). Do not state a deadline unless the text gave one.")
         self._check_total(to, cc, [])
-        prompt = DRAFT_USER.format(owner=account.email if account else "the owner", task={"new": "Write a new email", "reply": "Write a reply", "followup": "Write a polite follow-up"}[data.kind],
-                                   tone=data.tone, length=LENGTH_HINT[data.length], instruction=prepare_for_model(data.instruction, 2000), context=context)
-        async with self._audit.track(user_id, "generate_draft", account, thread_id=thread_id):
-            with private_trace():
-                out = await self._llm.structured(d.BodyDraft, [SystemMessage(content=DRAFT_SYSTEM), HumanMessage(content=prompt)])
-        body = re.sub(r"^\s*subject\s*:.*\n+", "", out.body.strip(), flags=re.I)
-        if not body:
-            raise ToolValidationError("I could not write a usable draft this time. Please try again.")
+        name, signature = await self._identity(user_id, account)
+        recipient = self._recipient_label(to)
+        improve = data.mode == "improve"
+        tone_label = data.custom_tone or data.tone
+        owner = account.email if account else "the owner"
+        if improve:
+            instruction = data.instruction or "(none)"
+            system = IMPROVE_SYSTEM
+            prompt = IMPROVE_USER.format(owner=owner, recipient=recipient, tone=tone_label, length=LENGTH_HINT[data.length], instruction=prepare_for_model(instruction, 2000),
+                                         user_content=prepare_for_model(data.user_content or "", 8000), context=context)
+            allowed = facts((data.user_content or "") + " " + data.instruction)  # the improved reply may contain only facts the owner wrote
+        else:
+            instruction = data.instruction or "(none: write the most suitable reply yourself from the conversation)"
+            system = DRAFT_SYSTEM
+            task = {"new": "Write a new email", "reply": "Write a reply", "followup": "Write a polite follow-up"}[data.kind]
+            prompt = DRAFT_USER.format(owner=owner, recipient=recipient, task=task, tone=tone_label, length=LENGTH_HINT[data.length], instruction=prepare_for_model(instruction, 2000),
+                                       context=context)
+            allowed = set()
+        invented: list[str] = []
+        out: d.StructuredReply
+        structure: dict[str, Any]
+        full = ""
+        for _attempt in range(2 if improve else 1):
+            correction = f"\n\nYour previous version added details that are not in the owner's reply: {', '.join(describe(invented, body_text(structure))[:5])}. Remove them and keep only what the owner wrote." if invented else ""
+            async with self._audit.track(user_id, "improve_reply" if improve else "generate_draft", account, thread_id=thread_id):
+                with private_trace():
+                    out = await self._llm.structured(d.StructuredReply, [SystemMessage(content=system), HumanMessage(content=prompt + correction)])
+            try:
+                structure, full = assemble_reply(out, name=name, signature=signature)
+            except ValueError:
+                raise ToolValidationError("I could not write a usable draft this time. Please try again.") from None
+            invented = sorted(body_facts(structure) - allowed) if improve else []
+            if not invented:
+                break
+        if invented:
+            raise ToolValidationError(f"The AI kept adding details that were not in your reply ({', '.join(describe(invented, body_text(structure))[:3])}), so nothing was changed. Try again, or adjust your reply and rerun it.")
+        warnings: list[str] = []
+        if improve:
+            dropped = describe(sorted(facts(data.user_content or "") - body_facts(structure)), data.user_content or "")
+            if dropped:
+                warnings.append(f"The improved version left out these details from your reply: {', '.join(dropped[:5])}. Check that nothing important is missing.")
         return await self._save_new(user_id, {
-            "to": to, "cc": cc, "bcc": [], "subject": subject, "body": body, "connection_id": ObjectId(account.connection_id) if account else None, "account": account.email if account else None,
-            "origin": "ai_generated", "kind": data.kind, "tone": data.tone, "warnings": [], "open_questions": out.open_questions[:5],
-            "source": {"thread_id": thread_id, "action_item_id": data.action_item_id, "instruction": data.instruction[:300]}, **thread_fields})
+            "to": to, "cc": cc, "bcc": [], "subject": subject, "body": full, "structure": structure, "connection_id": ObjectId(account.connection_id) if account else None,
+            "account": account.email if account else None, "origin": "ai_rewritten" if improve else "ai_generated", "kind": data.kind, "tone": data.tone, "warnings": warnings,
+            "open_questions": out.open_questions[:5], "previous": {"body": data.user_content, "subject": subject} if improve else None,
+            "source": {"thread_id": thread_id, "action_item_id": data.action_item_id, "instruction": data.instruction[:300], "mode": data.mode, "length": data.length,
+                       "custom_tone": data.custom_tone, "own_text_chars": len(data.user_content or "")}, **thread_fields})
 
     # ------------------------------------------------------------------ read
     async def get(self, user_id: ObjectId, ref: str) -> dict[str, Any]:
@@ -225,7 +288,7 @@ class DraftService:
         return d.DraftOut(
             id=str(doc["_id"]), status=doc["status"], origin=doc["origin"], kind=doc["kind"], account=doc.get("account"), account_id=str(doc["connection_id"]) if doc.get("connection_id") else None,
             to=[addr_out(a) for a in doc["to"]], cc=[addr_out(a) for a in doc["cc"]], bcc=[addr_out(a) for a in doc["bcc"]], subject=doc["subject"], body=doc["body"],
-            thread_id=doc.get("thread_id"), tone=doc.get("tone"),
+            thread_id=doc.get("thread_id"), tone=doc.get("tone"), reply_mode=(doc.get("source") or {}).get("mode"), structure=doc.get("structure"),
             attachments=[d.AttachmentRef(id=x["id"], filename=x["filename"], content_type=x["content_type"], size=x["size"], warning=risky_attachment(x["filename"], x["content_type"]))
                          for x in doc.get("attachments", [])],
             warnings=doc.get("warnings", []), open_questions=doc.get("open_questions", []), issues=issues,
@@ -253,6 +316,8 @@ class DraftService:
             fields["subject"] = patch.subject.strip()
         if patch.body is not None and not patch.restore_previous:
             fields["body"] = patch.body
+        if "body" in fields or patch.restore_previous:
+            fields["structure"] = None  # the stored layout no longer matches the text
         if patch.account_id is not None:
             account = await self._accounts.resolve(user_id, patch.account_id)
             fields.update(connection_id=ObjectId(account.connection_id), account=account.email)
@@ -308,7 +373,7 @@ class DraftService:
         invented = sorted(set(FACTS.findall(new_body)) - set(FACTS.findall(doc["body"] + " " + doc["subject"] + " " + (data.instruction or ""))))
         if invented:
             raise ToolValidationError(f"The rewrite added details that were not in your draft ({', '.join(invented[:3])}), so it was discarded. Your draft is unchanged.")
-        fields: dict[str, Any] = {"body": new_body, "previous": {"body": doc["body"], "subject": doc["subject"]}, "version": doc["version"] + 1, "status": "GENERATED", "approved_hash": None,
+        fields: dict[str, Any] = {"body": new_body, "structure": None, "previous": {"body": doc["body"], "subject": doc["subject"]}, "version": doc["version"] + 1, "status": "GENERATED", "approved_hash": None,
                                   "provider_stale": bool(doc.get("provider_saved")), "origin": "ai_rewritten" if doc["origin"] != "ai_generated" else "ai_generated",
                                   "tone": data.tone or doc.get("tone")}
         dropped = sorted(set(FACTS.findall(doc["body"])) - set(FACTS.findall(new_body)))

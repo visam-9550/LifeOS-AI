@@ -88,6 +88,8 @@ class ScriptedLLM:
         if schema in self.generated:
             self.calls.append({"kind": "generate", "messages": messages})
             result = self.generated[schema]
+            if callable(result) and not isinstance(result, Exception):  # a test can answer differently per call (for example on a retry)
+                result = result(messages)
             if isinstance(result, Exception):
                 raise result
             return result

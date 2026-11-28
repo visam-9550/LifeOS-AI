@@ -5,7 +5,9 @@ verified quote. It never creates a task, reminder or event: converting one is a 
 goes through the Planner. Commitments, requests and suggestions are kept apart; a responsible person is only recorded when the text names them;
 repeated analysis of the same email never creates the same item twice (unique dedupe key).
 """
+import asyncio
 import hashlib
+from datetime import timedelta
 from typing import Any
 
 from bson import ObjectId
@@ -17,7 +19,7 @@ from app.core.logging import audit
 from app.core.tracing import private_trace
 from app.learning.safety import normalize
 from app.mail.dates import resolve_deadline
-from app.mail.providers.base import Thread
+from app.mail.providers.base import AccountRef, SearchQuery, Thread
 from app.mail.safety import email_block
 from app.prompts.mail import ACTIONS_SYSTEM, ACTIONS_USER
 from app.repositories.owned import OwnedRepository
@@ -34,6 +36,10 @@ from app.utils.time import utcnow
 KINDS = ("commitment", "request", "suggestion")
 DIRECTIONS = {"mine": "mine", "theirs": "theirs", "shared": "unclear", "unclear": "unclear", "": "unclear"}
 PER_MESSAGE = 6000
+SCAN_KIND, SCAN_VERSION = "action_scan", "actions-v1"  # the per-conversation record of which emails were already checked for action items
+SCAN_MESSAGES = 50  # recent inbox messages looked at per automatic scan
+SCAN_CONCURRENCY = 3
+SKIP_LABELS = {"CATEGORY_PROMOTIONS", "CATEGORY_SOCIAL"}  # adverts and social notifications: an automatic scan never asks the model about them
 
 
 def dedupe_key(connection_id: str, thread_id: str, message_id: str | None, text: str, kind: str) -> str:
@@ -53,7 +59,10 @@ def clear_responsible(name: str, quote: str, thread: Thread) -> str | None:
 
 
 class ActionService:
-    def __init__(self, search: SearchService, items: OwnedRepository, planner: PlannerService, users: Any, audit_log: MailAudit, llm: LLMProvider) -> None:
+    def __init__(self, search: SearchService, items: OwnedRepository, planner: PlannerService, users: Any, audit_log: MailAudit, llm: LLMProvider,
+                 scans: OwnedRepository | None = None) -> None:
+        self._scans = scans  # which emails were already checked (no content stored: ids only)
+        self._running: set[str] = set()  # users with an automatic scan in progress (one at a time)
         self._search = search
         self._items = items
         self._planner = planner
@@ -63,8 +72,85 @@ class ActionService:
 
     # ------------------------------------------------------------------ extraction
     async def extract(self, user_id: ObjectId, thread_id: str, account_hint: str | None = None) -> tuple[list[dict[str, Any]], int, int]:
-        """(items for this thread, how many are NEW, how many model claims were dropped for lacking a real quote)."""
+        """(items for this thread, how many are NEW, how many model claims were dropped for lacking a real quote). Always asks the model."""
+        rows, new, dropped, _ = await self.extract_checked(user_id, thread_id, account_hint, force=True)
+        return rows, new, dropped
+
+    async def extract_checked(self, user_id: ObjectId, thread_id: str, account_hint: str | None = None, *, force: bool = False,
+                              automatic: bool = False) -> tuple[list[dict[str, Any]], int, int, bool]:
+        """Like `extract`, but an email already checked is never checked again: the model is asked only when the conversation has an email it has
+        not seen. `automatic` (a background scan) also skips adverts and social notifications. The last value says whether the model was skipped."""
         account, thread = await self._search.get_thread(user_id, thread_id, account_hint)
+        ids = [m.id for m in thread.messages]
+        if not force and set(ids) <= await self._checked(user_id, account.connection_id, thread_id):
+            return await self._thread_rows(user_id, account, thread_id), 0, 0, True
+        if automatic and thread.messages and all(SKIP_LABELS & set(m.labels) for m in thread.messages):
+            await self._mark(user_id, account.connection_id, thread_id, ids)
+            return [], 0, 0, True
+        rows, new, dropped = await self._run_extract(user_id, account, thread)
+        await self._mark(user_id, account.connection_id, thread_id, ids)
+        return rows, new, dropped, False
+
+    async def _thread_rows(self, user_id: ObjectId, account: AccountRef, thread_id: str) -> list[dict[str, Any]]:
+        return await self._items.list(user_id, {"thread_id": thread_id, "connection_id": ObjectId(account.connection_id)}, sort="created_at", direction=1, limit=100)
+
+    async def _checked(self, user_id: ObjectId, connection_id: str, thread_id: str) -> set[str]:
+        if self._scans is None:
+            return set()
+        doc = await self._scans.find_one(user_id, {"connection_id": ObjectId(connection_id), "thread_id": thread_id, "kind": SCAN_KIND, "version": SCAN_VERSION})
+        return set((doc or {}).get("checked_ids", []))
+
+    async def _mark(self, user_id: ObjectId, connection_id: str, thread_id: str, ids: list[str]) -> None:
+        if self._scans is None:
+            return
+        query = {"connection_id": ObjectId(connection_id), "thread_id": thread_id, "kind": SCAN_KIND, "version": SCAN_VERSION}
+        doc = await self._scans.find_one(user_id, query)
+        merged = sorted(set((doc or {}).get("checked_ids", [])) | set(ids))[-200:]
+        if doc is None:
+            if await self._scans.insert(user_id, {**query, "checked_ids": merged, "checked_at": utcnow()}) is not None:
+                return
+            doc = await self._scans.find_one(user_id, query)  # created concurrently
+        if doc is not None:
+            await self._scans.set(user_id, doc["_id"], {"checked_ids": sorted(set(doc.get("checked_ids", [])) | set(ids))[-200:], "checked_at": utcnow()})
+
+    async def scan(self, user_id: ObjectId, *, days: int = 14, limit: int = 10, account_hint: str | None = None) -> a.ActionScanOut:
+        """The automatic pass: finds recent inbox conversations with an email not yet checked and extracts their action items, `limit` conversations at a
+        time (the caller runs it again while `remaining` > 0). Conversations already checked are skipped without fetching them or asking the model."""
+        key = str(user_id)
+        if key in self._running:
+            return a.ActionScanOut(running=True)
+        self._running.add(key)
+        try:
+            after = (utcnow().date() - timedelta(days=days)).isoformat()
+            account, summaries, _ = await self._search.collect(user_id, SearchQuery(folder="inbox", after=after, page_size=50), max_items=SCAN_MESSAGES, account_hint=account_hint)
+            threads: dict[str, list[str]] = {}
+            for s in summaries:  # newest first
+                threads.setdefault(s.thread_id, []).append(s.id)
+            unchecked = []
+            for tid, mids in threads.items():
+                if not set(mids) <= await self._checked(user_id, account.connection_id, tid):
+                    unchecked.append(tid)
+            todo, remaining = unchecked[:limit], max(0, len(unchecked) - limit)
+            gate = asyncio.Semaphore(SCAN_CONCURRENCY)
+            results = {"new": 0, "checked": 0, "skipped": 0, "failed": 0}
+
+            async def one(tid: str) -> None:
+                async with gate:
+                    try:
+                        _, new, _, skipped = await self.extract_checked(user_id, tid, account.connection_id, automatic=True)
+                    except Exception:  # noqa: BLE001  one conversation failing (provider hiccup, model error) never stops the scan; it is retried next time
+                        results["failed"] += 1
+                        return
+                    results["skipped" if skipped else "checked"] += 1
+                    results["new"] += new
+            await asyncio.gather(*(one(t) for t in todo))
+            return a.ActionScanOut(account=account.email, conversations=len(threads), checked=results["checked"], skipped=len(threads) - len(unchecked) + results["skipped"],
+                                   failed=results["failed"], new=results["new"], remaining=remaining)
+        finally:
+            self._running.discard(key)
+
+    async def _run_extract(self, user_id: ObjectId, account: AccountRef, thread: Thread) -> tuple[list[dict[str, Any]], int, int]:
+        thread_id = thread.id
         emails = "\n\n".join(email_block(m, i, PER_MESSAGE) for i, m in enumerate(thread.messages, start=1))
         prompt = ACTIONS_USER.format(owner=account.email, today=utcnow().date().isoformat(), emails=emails)
         async with self._audit.track(user_id, "extract_actions", account, thread_id=thread_id):
@@ -88,8 +174,7 @@ class ActionService:
                 "deadline_text": deadline_text, "deadline_date": resolved.isoformat() if resolved else None, "suggested_date_text": suggested,
                 "responsible": clear_responsible(it.responsible, it.quote, thread), "status": "open", "converted_to": None, "origin": "generated"})
             new += 1 if doc is not None else 0
-        rows = await self._items.list(user_id, {"thread_id": thread_id, "connection_id": ObjectId(account.connection_id)}, sort="created_at", direction=1, limit=100)
-        return rows, new, dropped
+        return await self._thread_rows(user_id, account, thread_id), new, dropped
 
     # ------------------------------------------------------------------ follow-up reminders (one per thread, however often it is analysed)
     async def follow_up_item(self, user_id: ObjectId, *, connection_id: str, account: str, thread_id: str, message_id: str, subject: str) -> dict[str, Any]:

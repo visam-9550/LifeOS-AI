@@ -43,7 +43,7 @@ describe("ActionItemsTab", () => {
   it("shows the deadline text with a note when no exact date exists", async () => {
     render(<ActionItemsTab />);
     expect(await screen.findByText(/by Friday \(no exact date\)/)).toBeInTheDocument();
-    expect(screen.getByText(/Nothing becomes a task or a reminder unless you click it/)).toBeInTheDocument();
+    expect(screen.getByText(/nothing becomes a task or a reminder unless you click it/i)).toBeInTheDocument();
   });
 
   it("shows the server message for the calendar event button", async () => {

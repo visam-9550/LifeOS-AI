@@ -88,6 +88,25 @@ class ClassifyIn(BaseModel):
 class ExtractActionsIn(BaseModel):
     thread_id: str = Field(min_length=1, max_length=128)
     account_id: str | None = Field(default=None, max_length=40)
+    auto: bool = False  # opening a conversation: skip it when every email in it was already checked
+
+
+class ActionScanIn(BaseModel):
+    days: int = Field(default=14, ge=1, le=60)
+    limit: int = Field(default=10, ge=1, le=20, description="Conversations checked per call; call again while `remaining` > 0")
+    account_id: str | None = Field(default=None, max_length=40)
+
+
+class ActionScanOut(BaseModel):
+    account: str | None = None
+    conversations: int = 0  # recent inbox conversations looked at
+    checked: int = 0  # checked now (the model was asked)
+    skipped: int = 0  # already checked earlier, or adverts / social notifications
+    failed: int = 0  # could not be checked this time; tried again on the next scan
+    new: int = 0  # new action items found
+    remaining: int = 0  # not checked yet: call again
+    running: bool = False  # another scan for this user is in progress
+    note: str = "Each email is checked once; a conversation is looked at again only when a new email arrives in it. Nothing in your mailbox changes."
 
 
 # ---------------------------------------------------------------- outputs
@@ -187,6 +206,7 @@ class ActionListOut(BaseModel):
     thread_id: str | None = None
     new: int = 0
     dropped_unsupported: int = 0
+    already_checked: bool = False  # the conversation had no email the model had not seen, so it was not asked again
     note: str = ("Found in your mail and shown as suggestions. Nothing becomes a task, reminder or event unless you ask for it. "
                  "Commitments, requests and suggestions are kept apart.")
 

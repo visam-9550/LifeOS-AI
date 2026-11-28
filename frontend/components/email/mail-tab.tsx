@@ -2,13 +2,14 @@
 
 import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Tags } from "lucide-react";
+import { RefreshCw, Tags } from "lucide-react";
 import { toast } from "sonner";
 import { EmptyState, errorMessage, LoadingBlock, Notes, Spinner } from "@/components/finance/ui-states";
 import { MailError } from "@/components/email/mail-error";
 import { MailFilters } from "@/components/email/mail-filters";
-import { MailImportant } from "@/components/email/mail-important";
 import { MailList } from "@/components/email/mail-list";
+import { MailPriority } from "@/components/email/mail-priority";
+import { activeNav, MailNav, presetFor, type MailNavKey } from "@/components/email/mail-nav";
 import { MailThread } from "@/components/email/mail-thread";
 import { Button } from "@/components/ui/button";
 import { useAsync } from "@/hooks/use-async";
@@ -17,13 +18,13 @@ import { cn } from "@/lib/utils";
 import { classifyMessages, listAccounts, searchMail } from "@/services/email";
 import type { Classified, MessageSummary, SearchFilters } from "@/types/email";
 
-type View = "messages" | "important";
 interface More { key: string; items: MessageSummary[]; token: string | null }
 
+/** The Mail tab laid out like Gmail: search bar on top, folders on the left, the message list (or the open conversation) in the middle. */
 export function MailTab() {
   const router = useRouter();
   const params = useSearchParams();
-  const [view, setView] = useState<View>("messages");
+  const [important, setImportant] = useState(false);
   const [applied, setApplied] = useState<SearchFilters>(EMPTY_FILTERS);
   const [picked, setPicked] = useState<string | null | undefined>(undefined);
   const threadId = picked !== undefined ? picked : params.get("thread");
@@ -37,21 +38,29 @@ export function MailTab() {
     setPicked(null);
     router.replace("/email?tab=mail", { scroll: false });
   }
+  function pick(key: MailNavKey) {
+    if (threadId) back();
+    if (key === "important") { setImportant(true); return; }
+    setImportant(false);
+    setApplied(presetFor(key, applied.account_id));
+  }
+  function search(f: SearchFilters) {
+    if (threadId) back();
+    setImportant(false);
+    setApplied(f);
+  }
 
   return (
-    <div className="space-y-4">
-      {threadId && <MailThread key={threadId} threadId={threadId} accountId={applied.account_id || undefined} onBack={back} />}
-      <div className={cn("space-y-4", threadId && "hidden")}>
-        <MailFilters accounts={accounts.data?.items ?? []} applied={applied} onApply={setApplied} />
-        <div role="tablist" aria-label="Mail views" className="flex gap-1 border-b">
-          {([["messages", "Messages"], ["important", "Important"]] as const).map(([id, label]) => (
-            <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => setView(id)}
-                    className={cn("-mb-px border-b-2 px-3 py-2 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring", view === id ? "border-primary" : "border-transparent text-muted-foreground hover:text-foreground")}>
-              {label}
-            </button>
-          ))}
+    <div className="space-y-3">
+      <MailFilters accounts={accounts.data?.items ?? []} applied={applied} onApply={search} />
+      <div className="flex min-h-[32rem] flex-col overflow-hidden rounded-2xl border bg-card md:flex-row">
+        <MailNav active={activeNav(applied, important)} onPick={pick} />
+        <div className="min-w-0 flex-1">
+          {threadId && <MailThread key={threadId} threadId={threadId} accountId={applied.account_id || undefined} onBack={back} />}
+          <div className={cn(threadId && "hidden")}>
+            {important ? <div className="p-4"><MailPriority accountId={applied.account_id} onOpen={open} /></div> : <Messages applied={applied} onOpen={(m) => open(m.thread_id)} />}
+          </div>
         </div>
-        {view === "messages" ? <Messages applied={applied} onOpen={(m) => open(m.thread_id)} /> : <MailImportant accountId={applied.account_id} onOpen={open} />}
       </div>
     </div>
   );
@@ -100,29 +109,32 @@ function Messages({ applied, onOpen }: { applied: SearchFilters; onOpen: (m: Mes
     }
   }
 
-  if (first.loading) return <LoadingBlock label="Loading messages" lines={5} />;
-  if (first.error) return <MailError error={first.error} onRetry={() => setNonce((n) => n + 1)} />;
-  if (items.length === 0) return <EmptyState title="No messages found" hint="Nothing matched. Try different words or fewer filters." />;
+  if (first.loading) return <div className="p-4"><LoadingBlock label="Loading messages" lines={5} /></div>;
+  if (first.error) return <div className="p-4"><MailError error={first.error} onRetry={() => setNonce((n) => n + 1)} /></div>;
+  if (items.length === 0) return <div className="p-4"><EmptyState title="No messages found" hint="Nothing matched. Try different words or fewer filters." /></div>;
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p role="status" className="text-xs text-muted-foreground">
-          Showing {items.length} message{items.length === 1 ? "" : "s"}{first.data?.estimated_total ? ` of about ${first.data.estimated_total}` : ""}.
-        </p>
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2">
+        <div className="flex items-center gap-1">
+          <Button type="button" variant="ghost" size="icon-sm" aria-label="Refresh" title="Refresh" onClick={() => setNonce((n) => n + 1)}><RefreshCw /></Button>
+          <p role="status" className="text-xs text-muted-foreground">
+            Showing {items.length} message{items.length === 1 ? "" : "s"}{first.data?.estimated_total ? ` of about ${first.data.estimated_total}` : ""}.
+          </p>
+        </div>
         <div className="flex items-center gap-2" aria-live="polite">
           {classifying && <Spinner label="Labelling with AI" />}
-          <Button type="button" size="sm" variant="outline" disabled={classifying} onClick={classify}><Tags />Label the first {Math.min(items.length, 20)}</Button>
+          <Button type="button" size="sm" variant="ghost" disabled={classifying} onClick={classify}><Tags />Label the first {Math.min(items.length, 20)}</Button>
         </div>
       </div>
       <MailList items={items} labels={labels} onOpen={onOpen} />
-      {moreError ? <MailError error={moreError} /> : null}
+      {moreError ? <div className="p-4"><MailError error={moreError} /></div> : null}
       {token && (
-        <div className="flex justify-center">
+        <div className="flex justify-center border-t p-3">
           <Button type="button" variant="outline" disabled={loadingMore} onClick={loadMore}>{loadingMore ? <Spinner label="Loading more" /> : "Load more"}</Button>
         </div>
       )}
-      {labelNote && <Notes notes={[labelNote]} />}
+      {labelNote && <div className="p-3"><Notes notes={[labelNote]} /></div>}
     </div>
   );
 }

@@ -11,7 +11,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.schemas.intent import Intent
 
@@ -75,6 +75,35 @@ class DraftStep(BaseModel):
     fields: list[DraftField] = Field(default_factory=list, max_length=30,
                                      description="Action inputs as name/value strings, exactly as stated by the user")
     depends_on: list[str] = Field(default_factory=list, max_length=10, description="refs of steps that must succeed first")
+
+    @field_validator("fields", mode="before")
+    @classmethod
+    def _tolerant_fields(cls, value: Any) -> Any:
+        """Models send `fields` as a dict, as one-key dicts, or with numeric values. Accept those shapes; drop what cannot be read
+        (a missing input is then asked for by the normal required-input check, never guessed)."""
+        if value is None:
+            return []
+        if isinstance(value, dict):
+            value = [{"name": k, "value": v} for k, v in value.items()]
+        if not isinstance(value, list):
+            return []
+        out: list[dict[str, str]] = []
+        for item in value:
+            if isinstance(item, DraftField):  # built in code, already validated
+                out.append(item.model_dump())
+                continue
+            if not isinstance(item, dict):
+                continue
+            if len(item) == 1 and next(iter(item)) not in ("name", "value", "field", "key"):
+                (key, val), = item.items()
+                item = {"name": key, "value": val}
+            name = item.get("name") if item.get("name") is not None else item.get("field") or item.get("key")
+            val = item.get("value")
+            if not isinstance(name, str) or not name.strip() or val is None or isinstance(val, (dict, list)):
+                continue
+            text = ("true" if val else "false") if isinstance(val, bool) else str(val)
+            out.append({"name": name.strip()[:60], "value": text[:2000]})
+        return out[:30]
 
 
 class PlanDraft(BaseModel):

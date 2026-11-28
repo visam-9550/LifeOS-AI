@@ -56,6 +56,9 @@ from app.services.mail.attachment_service import AttachmentService
 from app.services.mail.audit_log import MailAudit
 from app.services.mail.followup_service import FollowUpService, MailInsights
 from app.services.mail.classifier_service import ClassifierService
+from app.services.mail.counts_service import MailCounts
+from app.services.mail.preference_service import PreferenceService
+from app.services.mail.priority_service import PriorityService
 from app.services.mail.draft_service import DraftService
 from app.services.mail.send_service import SendService
 from app.services.mail.thread_service import ThreadService
@@ -196,13 +199,18 @@ def build_container(settings: Settings, db: Database, llm: LLMProvider | None = 
                            accounts=mail_accounts, audit_log=mail_audit, search=mail_search)
     mail_suite.threads = ThreadService(settings, mail_search, OwnedRepository(db.email_thread_summaries), mail_audit, llm)
     mail_suite.classifier = ClassifierService(settings, mail_search, OwnedRepository(db.email_thread_summaries), mail_audit, llm)
-    mail_suite.actions = ActionService(mail_search, OwnedRepository(db.email_action_items), planner_service, users, mail_audit, llm)
+    mail_suite.preferences = PreferenceService(OwnedRepository(db.email_preferences), OwnedRepository(db.email_priority_feedback))
+    mail_suite.priority = PriorityService(settings, mail_search, mail_suite.preferences, OwnedRepository(db.email_priority_results), OwnedRepository(db.email_priority_feedback),
+                                          mail_audit, llm)
+    mail_suite.actions = ActionService(mail_search, OwnedRepository(db.email_action_items), planner_service, users, mail_audit, llm,
+                                       scans=OwnedRepository(db.email_thread_summaries))
     mail_suite.drafts = DraftService(settings, OwnedRepository(db.email_drafts), mail_accounts, mail_search, LocalFileStore(settings.email_attachment_storage_dir), mail_audit, llm,
-                                     actions=mail_suite.actions)
+                                     actions=mail_suite.actions, prefs=mail_suite.preferences)
     mail_suite.sender = SendService(mail_suite.drafts, OwnedRepository(db.email_drafts), mail_accounts, mail_search, mail_audit)
     mail_suite.attachments = AttachmentService(settings, mail_search, mail_suite.drafts, OwnedRepository(db.email_drafts), LocalFileStore(settings.email_attachment_storage_dir),
                                                build_scanner(settings), mail_audit, llm)
     mail_suite.followups = FollowUpService(settings, mail_search, mail_suite.actions, mail_audit)
+    mail_suite.counts = MailCounts(settings, mail_search, OwnedRepository(db.email_action_items), OwnedRepository(db.email_drafts), mail_suite.priority, mail_suite.followups)
     mail_suite.insights = MailInsights(settings, mail_search, OwnedRepository(db.email_thread_summaries), OwnedRepository(db.email_drafts), OwnedRepository(db.email_action_items))
     register_default_tools(tools, planner=planner_service, finance=finance_service, memory=memory_service,
                            learning=learning_service, categorization=categorization,

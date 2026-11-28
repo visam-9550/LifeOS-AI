@@ -39,6 +39,11 @@ Note: Google treats `gmail.readonly` and `gmail.compose` as restricted scopes; a
 Collections: `email_connections` (metadata), `email_credentials` (encrypted tokens), `email_oauth_states` (hashed, single use, TTL), `email_drafts`, `email_thread_summaries` (summary and classification cache),
 `email_action_items`, `email_execution_logs` (audit: ids, status, latency, error category; never content). `email_account_metadata` is merged into `email_connections`; `email_sync_jobs` was deliberately not built (nothing is synced).
 
+## Mail tab (Gmail-style) and Reply with AI
+- Layout: search bar on top, folders on the left (Inbox, Starred, Unread, Attachments, Sent, Drafts, Important (AI)), dense message rows, then a conversation view with older messages folded, "to me" details, quoted history behind a "..." button and links you can open (http/https only, `rel="noopener noreferrer nofollow"`; images are never loaded).
+- Mail text stays plain text. `app/mail/htmltext.py` converts HTML on the backend (headings, lists, links as `text (url)`, quoted blocks as `> `, hidden preheaders and invisible padding removed); `lib/email-body.ts` repeats the cleanup in the browser for any markup that still arrives.
+- **Reply with AI** (under the conversation): choose what the reply does (or leave it empty and the AI decides), a tone and a length. The AI writes a complete email (greeting, short paragraphs, sign-off with the account's name) that you can edit in place. Nothing is sent: "Review & send" opens the draft, where the normal content-bound confirmation applies. `instruction` is optional for replies and follow-ups; a new email still needs one.
+
 ## Tracing and privacy
 LangSmith stays env-driven and off by default. Every model call that sees mail runs inside `private_trace()` (tracing switched off for that call); a test fails if any email service calls the model without it.
 Audit lines and the history API record operations only.

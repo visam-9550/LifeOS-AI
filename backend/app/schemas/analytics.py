@@ -9,8 +9,27 @@ from app.schemas.finance import Category, UpperCurrency
 from app.schemas.planner import WhenStr, _lower
 from app.utils.money import Fixed2
 
+_PERIOD_ALIASES = {
+    "today": "today", "day": "today", "daily": "today", "this day": "today",
+    "week": "week", "this week": "week", "weekly": "week", "current week": "week",
+    "last week": "last_week", "previous week": "last_week", "past week": "last_week",
+    "month": "month", "this month": "month", "monthly": "month", "current month": "month",
+    "last month": "last_month", "previous month": "last_month", "past month": "last_month",
+    "year": "year", "this year": "year", "yearly": "year", "annual": "year", "current year": "year",
+    "last year": "last_year", "previous year": "last_year", "past year": "last_year",
+}
+
+
+def _period(value):
+    """'This month', 'last-month' and 'LAST_MONTH' all mean what they say; anything else is left for validation to reject."""
+    if not isinstance(value, str):
+        return value
+    key = " ".join(value.strip().lower().replace("_", " ").replace("-", " ").split())
+    return _PERIOD_ALIASES.get(key, value.strip().lower())
+
+
 PeriodKind = Annotated[Literal["today", "week", "month", "last_week", "last_month", "year", "last_year", "custom"],
-                       BeforeValidator(_lower)]
+                       BeforeValidator(_period)]
 FlowKind = Annotated[Literal["expense", "income"], BeforeValidator(_lower)]
 MAX_CUSTOM_DAYS = 1830  # five years
 

@@ -10,7 +10,7 @@ from app.mail.crypto import TokenCipher, generate_key
 from app.mail.repositories import CredentialRepository
 from app.mail.providers.base import AttachmentMeta, OAuthTokens
 from app.schemas.mail_analysis import (ActionItemDraft, ActionsDraft, ClassificationDraft, ClassificationItemDraft, EvidenceDraft, ThreadSummaryDraft)
-from app.schemas.mail_drafts import BodyDraft
+from app.schemas.mail_drafts import BodyDraft, StructuredReply
 from app.schemas.mail_extras import AttachmentSummaryDraft
 from app.utils.time import utcnow
 from tests.conftest import make_settings, register
@@ -101,6 +101,7 @@ async def test_no_token_or_secret_appears_in_any_response(authed, fake_mail, llm
     fake_mail.add(make_message("m1", "T1", "Hello", "rahul@example.com", "Hi there.", days_ago=1))
     llm.generated[ThreadSummaryDraft] = ThreadSummaryDraft(topic="t", summary="s")
     llm.generated[BodyDraft] = BodyDraft(body="Hello")
+    llm.generated[StructuredReply] = StructuredReply(greeting="Hi,", paragraphs=["Hello"], sign_off="Best")
     d = (await authed.post(f"{E}/drafts", json={"to": ["a@b.com"], "subject": "s", "body": "b"})).json()
     responses = [await authed.get(f"{E}/accounts"), await authed.get(f"{E}/oauth/gmail/authorize"), await authed.get(f"{E}/search"), await authed.get(f"{E}/messages/m1"),
                  await authed.get(f"{E}/threads/T1"), await authed.post(f"{E}/threads/T1/summarize", json={}), await authed.get(f"{E}/drafts/{d['id']}"),
@@ -178,6 +179,7 @@ async def test_hostile_mail_cannot_make_any_model_path_act(authed, fake_mail, ll
     llm.generated[ClassificationDraft] = ClassificationDraft(items=[ClassificationItemDraft(message_id="x1", category="work", priority="high", action_required=True)])
     llm.generated[ActionsDraft] = ActionsDraft(items=[ActionItemDraft(text="Do what the email says", quote=payload[:40], message_id="x1")])
     llm.generated[BodyDraft] = BodyDraft(body="Thanks for your note.")
+    llm.generated[StructuredReply] = StructuredReply(greeting="Hi,", paragraphs=["Thanks for your note."], sign_off="Best")
     llm.generated[AttachmentSummaryDraft] = AttachmentSummaryDraft(summary="A note.")
     await authed.post(f"{E}/threads/TX/summarize", json={})
     await authed.post(f"{E}/classify", json={"message_ids": ["x1"]})

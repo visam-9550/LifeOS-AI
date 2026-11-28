@@ -1,7 +1,8 @@
 import { apiJson } from "@/services/api-client";
+import type { Draft } from "@/types/email-drafts";
 import type {
-  AccountAccess, AccountList, ActionItem, ActionList, ActionStatus, AttachmentList, AttachmentSummary, AttachmentText, AuthorizeOut, ClassifyOut,
-  Converted, ImportantOut, Message, ReplyLength, ReplyTone, SearchOut, TaskPriority, Thread, ThreadSummary,
+  AccountAccess, AccountList, ActionItem, ActionList, ActionScan, ActionStatus, AttachmentList, AttachmentSummary, AttachmentText, AuthorizeOut, ClassifyOut,
+  Converted, ImportantOut, MailCounts, Message, ReplyLength, ReplyMode, ReplyTone, SearchOut, TaskPriority, Thread, ThreadSummary,
 } from "@/types/email";
 
 const enc = encodeURIComponent;
@@ -51,8 +52,15 @@ export function classifyMessages(messageIds: string[], accountId?: string): Prom
 export function importantMail(opts: { days?: number; limit?: number; accountId?: string } = {}, signal?: AbortSignal): Promise<ImportantOut> {
   return apiJson<ImportantOut>(`${E}/important`, { query: { days: opts.days, limit: opts.limit, account_id: opts.accountId }, signal });
 }
-export function extractActions(threadId: string, accountId?: string): Promise<ActionList> {
-  return apiJson<ActionList>(`${E}/extract-actions`, { method: "POST", body: { thread_id: threadId, ...(accountId ? { account_id: accountId } : {}) } });
+/** `auto`: opening a conversation. The server skips it when every email in it was already checked (no model call). */
+export function extractActions(threadId: string, accountId?: string, auto = false): Promise<ActionList> {
+  return apiJson<ActionList>(`${E}/extract-actions`, { method: "POST", body: { thread_id: threadId, auto, ...(accountId ? { account_id: accountId } : {}) } });
+}
+export function scanActionItems(opts: { days?: number; limit?: number; accountId?: string } = {}): Promise<ActionScan> {
+  return apiJson<ActionScan>(`${E}/action-items/scan`, { method: "POST", body: { days: opts.days ?? 14, limit: opts.limit ?? 10, ...(opts.accountId ? { account_id: opts.accountId } : {}) } });
+}
+export function getMailCounts(opts: { accountId?: string; refresh?: boolean } = {}, signal?: AbortSignal): Promise<MailCounts> {
+  return apiJson<MailCounts>(`${E}/counts`, { query: { account_id: opts.accountId, refresh: opts.refresh || undefined }, signal });
 }
 
 // ---------------------------------------------------------------- action items
@@ -75,7 +83,15 @@ export function actionItemToEvent(id: string): Promise<unknown> {
 
 // ---------------------------------------------------------------- drafts (PART B owns the full draft types)
 export function generateReplyDraft(body: {
-  thread_id: string; instruction: string; tone: ReplyTone; length?: ReplyLength; reply_all: boolean; account_id?: string;
-}): Promise<{ id: string }> {
-  return apiJson<{ id: string }>(`${E}/drafts/generate`, { method: "POST", body: { kind: "reply", ...body } });
+  thread_id: string; instruction?: string; tone: ReplyTone; length?: ReplyLength; reply_all: boolean; account_id?: string;
+  mode?: ReplyMode; user_content?: string; custom_tone?: string;
+}): Promise<Draft> {
+  const { instruction, user_content, custom_tone, ...rest } = body;
+  return apiJson<Draft>(`${E}/drafts/generate`, {
+    method: "POST",
+    body: {
+      kind: "reply", ...rest, ...(instruction?.trim() ? { instruction: instruction.trim() } : {}),
+      ...(user_content?.trim() ? { user_content: user_content.trim() } : {}), ...(custom_tone?.trim() ? { custom_tone: custom_tone.trim() } : {}),
+    },
+  });
 }

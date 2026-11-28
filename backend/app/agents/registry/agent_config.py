@@ -32,7 +32,7 @@ AGENT_CONFIGS: dict[Intent, AgentConfig] = {c.intent: c for c in [
                 "Sending always needs confirmation.",
                 ("SEARCH_EMAILS", "READ_EMAIL", "SUMMARIZE_EMAIL", "DRAFT_EMAIL", "REPLY_EMAIL", "SEND_EMAIL", "LIST_EMAIL_ACCOUNTS", "CLASSIFY_EMAIL",
                  "EXTRACT_EMAIL_ACTIONS", "LIST_EMAIL_DRAFTS", "CONVERT_EMAIL_ACTION", "LIST_EMAIL_ATTACHMENTS", "FIND_FOLLOW_UPS",
-                 "CREATE_FOLLOW_UP_REMINDER", "EMAIL_INSIGHTS")),
+                 "CREATE_FOLLOW_UP_REMINDER", "EMAIL_INSIGHTS", "FIND_IMPORTANT_EMAILS")),
     AgentConfig(Intent.CALENDAR, "Calendar Agent", "Events, meetings and appointments.",
                 "Interpret times in the user's timezone; never claim an event exists until the provider confirms it.",
                 "Cancelling or inviting external participants needs confirmation.",

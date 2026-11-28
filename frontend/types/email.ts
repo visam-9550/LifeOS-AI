@@ -74,9 +74,18 @@ export interface ActionItem {
   message_id: string | null; account: string; deadline_text: string | null; deadline_date: string | null; suggested_date_text: string | null;
   responsible: string | null; status: ActionStatus | string; converted_to: Record<string, unknown> | null; created_at: string;
 }
-export interface ActionList { items: ActionItem[]; thread_id: string | null; new: number; dropped_unsupported: number; note: string }
+export interface ActionList { items: ActionItem[]; thread_id: string | null; new: number; dropped_unsupported: number; already_checked?: boolean; note: string }
+/** One pass of the automatic action-item check (each email is checked once; run again while `remaining` > 0). */
+export interface ActionScan { account: string | null; conversations: number; checked: number; skipped: number; failed: number; new: number; remaining: number; running: boolean; note: string }
+/** Numbers for the folders and tabs; null means not known right now. */
+export interface MailCounts {
+  account: string;
+  mailbox: Partial<Record<"all_mail" | "inbox" | "inbox_unread" | "starred" | "sent" | "drafts", number>>;
+  action_items: number | null; drafts: number | null; important: number | null; follow_ups: number | null;
+}
 export type TaskPriority = "low" | "medium" | "high";
 export interface Converted { item: ActionItem; created: Record<string, unknown>; note: string }
 
-export type ReplyTone = "professional" | "formal" | "friendly" | "concise" | "persuasive" | "polite" | "technical";
-export type ReplyLength = "short" | "medium" | "long";
+export type ReplyTone = "professional" | "formal" | "friendly" | "polite" | "casual" | "persuasive" | "apologetic" | "concise" | "technical";
+export type ReplyLength = "short" | "medium" | "detailed";
+export type ReplyMode = "generate" | "improve";

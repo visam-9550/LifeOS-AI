@@ -48,6 +48,9 @@ class Database:
         self.email_thread_summaries = db["email_thread_summaries"]
         self.email_action_items = db["email_action_items"]
         self.email_execution_logs = db["email_execution_logs"]
+        self.email_preferences = db["email_preferences"]
+        self.email_priority_results = db["email_priority_results"]
+        self.email_priority_feedback = db["email_priority_feedback"]
         self.skill_assessments = db["skill_assessments"]
         self.skill_assessment_results = db["skill_assessment_results"]
         self.learning_roadmaps = db["learning_roadmaps"]
@@ -138,6 +141,12 @@ class Database:
         await self.email_action_items.create_index([(u, asc), ("dedupe_key", asc)], unique=True, name="uniq_action")
         await self.email_action_items.create_index([(u, asc), ("status", asc), ("created_at", desc)], name="user_status_created")
         await self.email_execution_logs.create_index([(u, asc), ("created_at", desc)], name="user_created")
+        await self.email_preferences.create_index([(u, asc), ("connection_id", asc)], unique=True, name="uniq_prefs")
+        await self.email_priority_results.create_index([(u, asc), ("connection_id", asc), ("message_id", asc)], unique=True, name="uniq_priority")
+        await self.email_priority_results.create_index([(u, asc), ("connection_id", asc), ("received_at", desc)], name="user_received")
+        await self.email_priority_results.create_index("expires_at", expireAfterSeconds=0, name="ttl_priority")  # verdicts are metadata + short text, kept 90 days
+        await self.email_priority_feedback.create_index([(u, asc), ("connection_id", asc), ("created_at", asc)], name="user_feedback")
+        await self.email_priority_feedback.create_index("expires_at", expireAfterSeconds=0, name="ttl_feedback")
         for name in ("skill_assessments", "learning_roadmaps", "learning_projects", "coding_submissions", "interview_sessions",
                      "learning_documents", "tutor_sessions"):
             await getattr(self, name).create_index([(u, asc), ("created_at", desc)], name="user_created")

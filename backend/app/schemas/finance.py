@@ -17,8 +17,21 @@ def _upper(value):
 
 UpperCurrency = Annotated[Currency, BeforeValidator(_upper)]
 Category = Annotated[str, Field(min_length=1, max_length=60), AfterValidator(lambda v: " ".join(v.lower().split()))]
-Period = Annotated[Literal["weekly", "monthly"], BeforeValidator(_lower)]
-ReportPeriod = Annotated[Literal["daily", "weekly", "monthly"], BeforeValidator(_lower)]
+_CADENCE = {"day": "daily", "today": "daily", "this day": "daily", "week": "weekly", "this week": "weekly",
+            "month": "monthly", "this month": "monthly", "current month": "monthly", "every month": "monthly", "each month": "monthly",
+            "every week": "weekly", "each week": "weekly"}
+
+
+def _cadence(value):
+    """Budget and report periods: 'this month', 'Monthly', 'month' -> 'monthly'."""
+    if not isinstance(value, str):
+        return value
+    key = " ".join(value.strip().lower().replace("_", " ").split())
+    return _CADENCE.get(key, key)
+
+
+Period = Annotated[Literal["weekly", "monthly"], BeforeValidator(_cadence)]
+ReportPeriod = Annotated[Literal["daily", "weekly", "monthly"], BeforeValidator(_cadence)]
 TxType = Annotated[Literal["income", "expense", "all"], BeforeValidator(_lower)]
 TxStatus = Annotated[Literal["posted", "pending"], BeforeValidator(_lower)]
 

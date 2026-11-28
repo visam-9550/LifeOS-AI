@@ -176,6 +176,14 @@ class FakeProvider(EmailProvider):
             raise EmailSendUnknownError()
         return SendResult(message_id=mid, thread_id=payload.thread_id or f"t-{mid}")
 
+    async def mailbox_counts(self, account) -> dict[str, int]:
+        self.calls.append(("mailbox_counts", account.email))
+        msgs = list(self.messages.values())
+        mine = [m for m in msgs if m.sender and m.sender.email == account.email]
+        inbox = [m for m in msgs if m not in mine]
+        return {"all_mail": len(msgs), "inbox": len(inbox), "inbox_unread": sum(m.unread for m in inbox), "starred": sum(m.starred for m in msgs), "sent": len(mine),
+                "drafts": len(self.provider_drafts)}
+
     async def find_sent(self, account, client_message_id) -> SendResult | None:
         self.calls.append(("find_sent", account.email, client_message_id))
         for s in self.sent:

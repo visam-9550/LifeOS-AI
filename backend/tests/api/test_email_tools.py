@@ -3,7 +3,7 @@ import pytest
 
 from app.schemas.intent import Intent
 from app.schemas.mail_analysis import (ActionItemDraft, ActionsDraft, ClassificationDraft, ClassificationItemDraft, EvidenceDraft, ThreadSummaryDraft)
-from app.schemas.mail_drafts import BodyDraft
+from app.schemas.mail_drafts import BodyDraft, StructuredReply
 from app.schemas.mail_extras import AttachmentSummaryDraft
 from app.mail.providers.base import AttachmentMeta
 from tests.api.test_assistant import chat
@@ -133,7 +133,7 @@ async def test_converting_to_a_reminder_needs_a_time_and_events_are_unavailable(
 
 
 async def test_drafting_works_without_a_provider_and_never_sends(authed, fake_mail, llm):
-    llm.generated[BodyDraft] = BodyDraft(body="Hello Sam, could we move our meeting to Monday?")
+    llm.generated[StructuredReply] = StructuredReply(greeting="Hello Sam,", paragraphs=["Could we move our meeting to Monday?"], sign_off="Thanks")
     body = await run(authed, llm, "Write an email to sam@example.com asking to move the meeting", step("s1", "EMAIL", "DRAFT_EMAIL", instruction="ask to move the meeting to Monday", to="sam@example.com", subject="Meeting"))
     assert body["execution"]["status"] == "COMPLETED" and "Draft saved (not sent)" in body["response"] and "sam@example.com" in body["response"]
     assert "Before it can be sent" in body["response"] and "no_account" not in body["response"]  # no account yet: the draft says what is missing
@@ -141,14 +141,14 @@ async def test_drafting_works_without_a_provider_and_never_sends(authed, fake_ma
 
 
 async def test_drafting_is_a_change_so_a_mere_mention_does_nothing(authed, fake_mail, llm):
-    llm.generated[BodyDraft] = BodyDraft(body="x")
+    llm.generated[StructuredReply] = StructuredReply(greeting="Hi,", paragraphs=["x"])
     body = await run(authed, llm, "I should probably email Sam someday", step("s1", "EMAIL", "DRAFT_EMAIL", instruction="email Sam", to="sam@example.com"), action=False)
     assert body["execution"]["status"] == "FAILED" and (await authed.get(f"{E}/drafts")).json()["items"] == []
 
 
 async def test_a_reply_draft_uses_the_real_thread_and_a_bad_tone_is_refused(authed, fake_mail, llm):
     await connect(authed, fake_mail)
-    llm.generated[BodyDraft] = BodyDraft(body="Hi Rahul, I will send the budget by Friday.")
+    llm.generated[StructuredReply] = StructuredReply(greeting="Hi Rahul,", paragraphs=["I will send the budget by Friday."], sign_off="Best")
     body = await run(authed, llm, "Reply to Rahul about the budget", step("s1", "EMAIL", "REPLY_EMAIL", thread="T1", instruction="confirm I will send the budget by Friday", tone="friendly"))
     assert body["execution"]["status"] == "COMPLETED" and "rahul@example.com" in body["response"] and "Re: Project Atlas" in body["response"]
     bad = await run(authed, llm, "Reply rudely", step("s1", "EMAIL", "REPLY_EMAIL", thread="T1", instruction="be rude", tone="rude"))
@@ -189,3 +189,20 @@ async def test_several_accounts_means_the_assistant_asks_which(authed, fake_mail
     assert body["execution"]["status"] == "FAILED" and "one@example.com" in body["response"] and "two@example.com" in body["response"]
     ok = await run(authed, llm, "Search my work account", step("s1", "EMAIL", "SEARCH_EMAILS", query="invoice", account="two"), action=False)
     assert ok["execution"]["status"] == "COMPLETED"
+
+
+async def test_the_assistant_can_list_what_is_important_using_the_saved_preferences(authed, fake_mail, llm, monkeypatch):
+    from app.schemas.mail_priority import PriorityDraft, PriorityItemDraft
+    from tests.fakes.fake_mail import NOW
+    monkeypatch.setattr("app.services.mail.priority_service.utcnow", lambda: NOW)
+    await connect(authed, fake_mail)
+    llm.generated[PriorityDraft] = PriorityDraft(items=[
+        PriorityItemDraft(message_id="t1a", priority="high", category="work_related", requires_action=True, action_type="reply", summary="Rahul wants the budget.",
+                          importance_reason="A direct request with a deadline.", recommended_action="Send the budget.", confidence=0.9, deadline_text="by Friday"),
+        PriorityItemDraft(message_id="t2a", priority="low", category="other", summary="A kickoff agenda.")])
+    body = await run(authed, llm, "What is important in my email?", step("s1", "EMAIL", "FIND_IMPORTANT_EMAILS", days="30"), action=False)
+    assert body["execution"]["status"] == "COMPLETED"
+    assert "Important in your recent mail" in body["response"] and "[high]" in body["response"] and "A direct request with a deadline" in body["response"] and "id t1a" in body["response"]
+    assert "t2a" not in body["response"]  # a low-priority informational email is not listed
+    assert "general importance" in body["response"]  # no preferences saved yet: it says so and points at the settings
+    assert not [c for c in fake_mail.calls if c[0] in ("send", "create_draft", "update_draft", "delete_draft")]

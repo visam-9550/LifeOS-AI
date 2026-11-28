@@ -4,7 +4,6 @@ Labels only. There is no code path from a classification to the mailbox: the pro
 and the OAuth scopes requested could not do it anyway. Categories are configurable; unknown labels from the model become "other".
 Deadlines must be quoted from the email. Risk indicators are computed from headers and text by fixed rules, not by the model.
 """
-import asyncio
 from datetime import timedelta
 from typing import Any
 
@@ -95,26 +94,14 @@ class ClassifierService:
         if not ids:
             raise ToolValidationError("Give at least one message to classify.")
         account = await self._search._accounts.resolve(user_id, account_hint)
-        gate = asyncio.Semaphore(FETCH_CONCURRENCY)
-
-        async def fetch(mid: str) -> Message:
-            async with gate:
-                async with self._audit.track(user_id, "get_message", account, message_id=mid):
-                    return await self._search._provider().get_message(account, mid)
-        messages = await asyncio.gather(*(fetch(i) for i in ids[:20]))
-        return account, await self.classify_messages(user_id, account, list(messages))
+        messages = await self._search.get_messages(user_id, account, ids[:20], concurrency=FETCH_CONCURRENCY)
+        return account, await self.classify_messages(user_id, account, messages)
 
     async def important(self, user_id: ObjectId, *, days: int = 7, limit: int = 10, account_hint: str | None = None) -> tuple[AccountRef, list[a.ClassifiedOut], int, bool]:
         """A bounded scan of recent inbox mail (at most 30 messages), classified, keeping what is high priority or needs action."""
         after = (utcnow().date() - timedelta(days=days)).isoformat()
         account, summaries, more = await self._search.collect(user_id, SearchQuery(folder="inbox", after=after, page_size=30), max_items=30, account_hint=account_hint)
-        gate = asyncio.Semaphore(FETCH_CONCURRENCY)
-
-        async def fetch(mid: str) -> Message:
-            async with gate:
-                async with self._audit.track(user_id, "get_message", account, message_id=mid):
-                    return await self._search._provider().get_message(account, mid)
-        messages = list(await asyncio.gather(*(fetch(s.id) for s in summaries)))
+        messages = await self._search.get_messages(user_id, account, [s.id for s in summaries], concurrency=FETCH_CONCURRENCY)
         classified = await self.classify_messages(user_id, account, messages)
         keep = [c for c in classified if c.priority == "high" or c.action_required]
         order = {"high": 0, "medium": 1, "low": 2}

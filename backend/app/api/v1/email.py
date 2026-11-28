@@ -16,6 +16,7 @@ from app.schemas import mail as m
 from app.schemas import mail_analysis as an
 from app.schemas import mail_drafts as dr
 from app.schemas import mail_extras as ex
+from app.schemas import mail_priority as pr
 from app.schemas import mail_read as r
 from app.schemas import mail_send as sd
 from app.services.mail.action_service import ActionService
@@ -107,6 +108,13 @@ async def get_thread(thread_id: str, account_id: str | None = Query(None, max_le
     return r.ThreadOut(id=thread.id, account=account.email, messages=[message_out(x) for x in thread.messages], truncated=thread.truncated)
 
 
+@router.get("/counts", response_model=ex.MailCountsOut, dependencies=PROVIDER)
+async def mail_counts(account_id: str | None = Query(None, max_length=40), refresh: bool = False, user: User = Depends(current_user),
+                      container: Container = Depends(get_container)) -> ex.MailCountsOut:
+    """Numbers for the folders and tabs. Reads no mail content; an unknown number is null."""
+    return await container.mail.counts.counts(user.id, account_id, refresh_follow_ups=refresh)
+
+
 @router.get("/history", response_model=r.HistoryOut)
 async def history(limit: int = Query(50, ge=1, le=100), action: str | None = Query(None, max_length=40), user: User = Depends(current_user),
                   container: Container = Depends(get_container)) -> r.HistoryOut:
@@ -137,10 +145,54 @@ async def important_email(days: int = Query(7, ge=1, le=30), limit: int = Query(
     return an.ImportantOut(account=account.email, items=items, scanned=scanned, more_exist=more)
 
 
+# ---------------------------------------------------------------- personalised important mail (settings, analysis, dashboard data, feedback)
+@router.get("/priority/preferences", response_model=pr.PreferencesOut, dependencies=PROVIDER)
+async def get_priority_preferences(account_id: str | None = Query(None, max_length=40), user: User = Depends(current_user),
+                                   container: Container = Depends(get_container)) -> pr.PreferencesOut:
+    return await container.mail.priority.get_preferences(user.id, account_id)
+
+
+@router.put("/priority/preferences", response_model=pr.PreferencesOut, dependencies=PROVIDER)
+async def save_priority_preferences(payload: pr.PreferencesIn, account_id: str | None = Query(None, max_length=40), user: User = Depends(current_user),
+                                    container: Container = Depends(get_container)) -> pr.PreferencesOut:
+    return await container.mail.priority.save_preferences(user.id, payload, account_id)
+
+
+@router.post("/priority/analyze", response_model=pr.PriorityListOut, dependencies=PROVIDER)
+async def analyze_priority(payload: pr.AnalyzeIn | None = None, user: User = Depends(current_user), container: Container = Depends(get_container)) -> pr.PriorityListOut:
+    """Rates recent inbox mail against YOUR settings. Reads mail, stores short verdicts (never the body), changes nothing in the mailbox."""
+    return await container.mail.priority.analyze(user.id, payload or pr.AnalyzeIn())
+
+
+@router.get("/priority/results", response_model=pr.PriorityListOut, dependencies=PROVIDER)
+async def priority_results(days: int = Query(14, ge=1, le=90), include_dismissed: bool = False, account_id: str | None = Query(None, max_length=40),
+                           user: User = Depends(current_user), container: Container = Depends(get_container)) -> pr.PriorityListOut:
+    return await container.mail.priority.results(user.id, account_id, days=days, include_dismissed=include_dismissed)
+
+
+@router.post("/priority/feedback", response_model=pr.FeedbackOut, dependencies=PROVIDER)
+async def priority_feedback(payload: pr.FeedbackIn, user: User = Depends(current_user), container: Container = Depends(get_container)) -> pr.FeedbackOut:
+    return await container.mail.priority.feedback(user.id, payload)
+
+
+@router.delete("/priority/learned", response_model=pr.PreferencesOut, dependencies=PROVIDER)
+async def forget_learned(kind: Literal["sender", "category"] | None = None, key: str | None = Query(None, max_length=120), account_id: str | None = Query(None, max_length=40),
+                         user: User = Depends(current_user), container: Container = Depends(get_container)) -> pr.PreferencesOut:
+    """With `kind` and `key`: stop using one learned item. Without them: forget everything learned (your own settings are untouched)."""
+    return await container.mail.priority.forget_learned(user.id, account_id, kind=kind, key=key)
+
+
 @router.post("/extract-actions", response_model=an.ActionListOut, dependencies=PROVIDER)
 async def extract_actions(payload: an.ExtractActionsIn, user: User = Depends(current_user), container: Container = Depends(get_container)) -> an.ActionListOut:
-    rows, new, dropped = await container.mail.actions.extract(user.id, payload.thread_id, payload.account_id)
-    return an.ActionListOut(items=[ActionService.view(x) for x in rows], thread_id=payload.thread_id, new=new, dropped_unsupported=dropped)
+    rows, new, dropped, skipped = await container.mail.actions.extract_checked(user.id, payload.thread_id, payload.account_id, force=not payload.auto)
+    return an.ActionListOut(items=[ActionService.view(x) for x in rows], thread_id=payload.thread_id, new=new, dropped_unsupported=dropped, already_checked=skipped)
+
+
+@router.post("/action-items/scan", response_model=an.ActionScanOut, dependencies=PROVIDER)
+async def scan_action_items(payload: an.ActionScanIn | None = None, user: User = Depends(current_user), container: Container = Depends(get_container)) -> an.ActionScanOut:
+    """Automatic action items: checks recent inbox conversations that have an email not checked before. Run again while `remaining` > 0."""
+    body = payload or an.ActionScanIn()
+    return await container.mail.actions.scan(user.id, days=body.days, limit=body.limit, account_hint=body.account_id)
 
 
 @router.get("/action-items", response_model=an.ActionListOut)

@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { Info } from "lucide-react";
+import { Info, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
-import { EmptyState, ErrorState, errorMessage, LoadingBlock, Notes } from "@/components/finance/ui-states";
+import { EmptyState, ErrorState, errorMessage, LoadingBlock, Notes, Spinner } from "@/components/finance/ui-states";
+import { useMailActivity } from "@/components/email/mail-activity";
 import { ConvertDialogContent, type Convert } from "@/components/email/action-items-dialogs";
 import { ActionItemCard, type ItemAction } from "@/components/email/action-items-card";
 import { Button } from "@/components/ui/button";
@@ -20,7 +21,8 @@ const FILTERS: { id: ActionStatus; label: string; empty: string }[] = [
 
 export function ActionItemsTab() {
   const [status, setStatus] = useState<ActionStatus>("open");
-  const { data, error, loading, reload } = useAsync((signal) => listActionItems({ status }, signal), [status]);
+  const { scanning, lastScan, actionsVersion, rescan, refreshCounts } = useMailActivity();
+  const { data, error, loading, reload } = useAsync((signal) => listActionItems({ status }, signal), [status, actionsVersion]); // reloads when the automatic check finds new items
   const [convert, setConvert] = useState<Convert | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [eventMessage, setEventMessage] = useState<string | null>(null);
@@ -33,6 +35,7 @@ export function ActionItemsTab() {
         await dismissActionItem(item.id);
         toast.success("Action item dismissed.");
         reload();
+        refreshCounts();
       } else {
         await actionItemToEvent(item.id);
       }
@@ -51,8 +54,17 @@ export function ActionItemsTab() {
     <div className="space-y-4">
       <p className="flex gap-2 rounded-lg bg-muted/50 p-3 text-sm text-muted-foreground">
         <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
-        These are suggestions found in your mail. Nothing becomes a task or a reminder unless you click it. Open a conversation in the Mail tab and choose &ldquo;Find action items&rdquo; to add more.
+        Your emails are checked for action items automatically: each email once, and a conversation again only when a new email arrives in it. These are suggestions;
+        nothing becomes a task or a reminder unless you click it.
       </p>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground" aria-live="polite">
+        <span>
+          {scanning ? <Spinner label="Checking your recent emails for action items" />
+            : lastScan ? `Last check: ${lastScan.checked} conversation${lastScan.checked === 1 ? "" : "s"} checked${lastScan.new ? `, ${lastScan.new} new action item${lastScan.new === 1 ? "" : "s"} found` : ", nothing new"}${lastScan.remaining ? `; ${lastScan.remaining} more will be checked next time` : ""}${lastScan.failed ? `; ${lastScan.failed} could not be checked and will be retried` : ""}.`
+            : "Your recent emails are checked automatically."}
+        </span>
+        <Button type="button" size="sm" variant="ghost" disabled={scanning} onClick={rescan}><RefreshCw />Check now</Button>
+      </div>
       <div role="group" aria-label="Filter by status" className="flex gap-2">
         {FILTERS.map((f) => <Button key={f.id} type="button" size="sm" variant={status === f.id ? "default" : "outline"} aria-pressed={status === f.id} onClick={() => setStatus(f.id)}>{f.label}</Button>)}
       </div>
@@ -66,7 +78,7 @@ export function ActionItemsTab() {
       {loading && !data ? <LoadingBlock label="Loading action items" />
         : error && !data ? <ErrorState error={error} onRetry={reload} />
         : loading ? <LoadingBlock label="Loading action items" />
-        : items.length === 0 ? <EmptyState title={current.empty} hint={status === "open" ? "Action items appear here after you ask for them in a conversation." : undefined} />
+        : items.length === 0 ? <EmptyState title={current.empty} hint={status === "open" ? (scanning ? "Checking your recent emails now." : "None of your recent emails asks you to do anything.") : undefined} />
         : (
           <>
             {error && <ErrorState error={error} onRetry={reload} />}
@@ -77,7 +89,7 @@ export function ActionItemsTab() {
         )}
       {data && <Notes notes={[data.note]} />}
       <Dialog open={convert !== null} onOpenChange={(open) => { if (!open) setConvert(null); }}>
-        {convert && <ConvertDialogContent convert={convert} onClose={() => setConvert(null)} onDone={() => { setConvert(null); reload(); }} />}
+        {convert && <ConvertDialogContent convert={convert} onClose={() => setConvert(null)} onDone={() => { setConvert(null); reload(); refreshCounts(); }} />}
       </Dialog>
     </div>
   );

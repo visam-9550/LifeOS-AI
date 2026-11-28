@@ -13,6 +13,7 @@ from app.schemas import mail as m
 from app.schemas import mail_analysis as an
 from app.schemas import mail_drafts as dr
 from app.schemas import mail_extras as ex
+from app.schemas import mail_priority as pr
 from app.schemas import mail_read as r
 from app.schemas import mail_send as sd
 from app.schemas.execution import PermissionCategory as Cat
@@ -112,6 +113,11 @@ class FollowUpsIn(BaseModel):
 class FollowUpReminderIn(BaseModel):
     thread: str = Field(min_length=1, max_length=128, description="Conversation id")
     remind_at: str = Field(min_length=8, max_length=40, description="ISO-8601 date-time")
+    account: Opt = Field(default=None, max_length=80)
+
+
+class ImportantIn(BaseModel):
+    days: int = Field(default=7, ge=1, le=30, description="How many days back to look")
     account: Opt = Field(default=None, max_length=80)
 
 
@@ -250,6 +256,11 @@ def register(registry: ToolRegistry, mail: MailSuite) -> None:
     async def follow_up_reminder(ctx: ToolContext, i: FollowUpReminderIn) -> ex.RemindOut:
         return await mail.followups.remind(ctx.user_id, i.thread, i.remind_at, i.account)
 
+    async def important(ctx: ToolContext, i: ImportantIn) -> pr.PriorityListOut:
+        out = await mail.priority.analyze(ctx.user_id, pr.AnalyzeIn(days=i.days, account_id=i.account))
+        wanted = [x for x in out.items if (x.matches_preferences if out.configured else True) and (x.is_important or x.requires_action)]
+        return out.model_copy(update={"items": wanted[:8]})
+
     async def insights(ctx: ToolContext, i: InsightsIn) -> ex.InsightsOut:
         return await mail.insights.overview(ctx.user_id, days=i.days, account_hint=i.account)
 
@@ -326,6 +337,14 @@ def register(registry: ToolRegistry, mail: MailSuite) -> None:
             parts.append("Things you promised:\n" + "\n".join(f"  - {c.text}" + (" (overdue)" if c.overdue else "") for c in o.your_open_commitments[:6]))
         return ("\n".join(parts) or f"Nothing is waiting longer than {o.days} days.") + f"\n(Checked {o.scanned_threads} recent conversation(s).)" + (" More exist beyond this bounded check." if o.more_exist else "")
 
+    def important_text(o: pr.PriorityListOut) -> str:
+        if not o.items:
+            return f"Nothing in your last {o.scanned} recent message(s) looks important or needs action" + ("" if o.configured else " (you have not set your own preferences yet, so I used general importance)") + "."
+        lines = [f"  - [{i.priority}] {i.subject or '(no subject)'} from {i.sender_name or i.sender_email or 'unknown'}: {i.importance_reason or i.summary}"
+                 + (f" Next: {i.recommended_action}" if i.recommended_action else "") + f"  id {i.email_id}" for i in o.items]
+        basis = "your preferences" if o.configured else "general importance; set your preferences in the Email page for better results"
+        return f"Important in your recent mail (chosen using {basis}):\n" + "\n".join(lines) + f"\n(Checked {o.scanned} recent message(s).)"
+
     def insights_text(o: ex.InsightsOut) -> str:
         return (f"Last {o.days} days in {o.account} (a bounded scan of {o.scanned} recent messages{', more exist' if o.more_exist else ''}): {o.unread} unread. Top senders: "
                 + ", ".join(f"{s.name or s.email} ({s.messages})" for s in o.top_senders[:4]) + f". {o.classified} of them are already classified.")
@@ -356,6 +375,8 @@ def register(registry: ToolRegistry, mail: MailSuite) -> None:
                  idempotency="read_only", timeout_seconds=LLM_TIMEOUT, render=follow_ups_text, **P),
         ToolSpec("email_follow_up_reminder", "CREATE_FOLLOW_UP_REMINDER", E, "Create ONE reminder to follow up on an email conversation", FollowUpReminderIn, ex.RemindOut, follow_up_reminder,
                  Cat.INTERNAL_WRITE, render=lambda o: o.note, describe=lambda i: "Create a follow-up reminder for an email conversation", **P),
+        ToolSpec("email_important", "FIND_IMPORTANT_EMAILS", E, "Find the recent emails that matter to the user (using their saved importance preferences) and what to do about each. Labels only", ImportantIn,
+                 pr.PriorityListOut, important, Cat.READ, idempotency="read_only", timeout_seconds=LLM_TIMEOUT, render=important_text, **P),
         ToolSpec("email_insights", "EMAIL_INSIGHTS", E, "Communication insights from a bounded scan of recent mail: volume, top senders, unread, categories", InsightsIn, ex.InsightsOut, insights, Cat.READ,
                  idempotency="read_only", timeout_seconds=LLM_TIMEOUT, render=insights_text, **P),
         ToolSpec("email_send", "SEND_EMAIL", E, "Send an existing draft (a draft id, or 'latest'). Always asks the user to confirm the exact content first",

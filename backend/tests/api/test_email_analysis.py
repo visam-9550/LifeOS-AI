@@ -10,7 +10,7 @@ from app.mail.providers.base import AttachmentMeta, EmailProvider
 from app.schemas.mail_analysis import (ActionItemDraft, ActionsDraft, ClassificationDraft, ClassificationItemDraft, CommitmentDraft, EvidenceDraft, ImportantDraft,
                                        ThreadSummaryDraft)
 from tests.conftest import register
-from tests.fakes.fake_mail import connect_account, make_message
+from tests.fakes.fake_mail import NOW, connect_account, make_message
 
 E = "/api/v1/email"
 P = "/api/v1"
@@ -215,7 +215,8 @@ async def test_categories_are_configurable(authed, fake_mail, llm, app):
     assert "clients, internal, other" in str(calls(llm)[0]["messages"][0].content)
 
 
-async def test_important_mail_is_a_bounded_scan_keeping_only_what_matters(authed, fake_mail, llm, app):
+async def test_important_mail_is_a_bounded_scan_keeping_only_what_matters(authed, fake_mail, llm, app, monkeypatch):
+    monkeypatch.setattr("app.services.mail.classifier_service.utcnow", lambda: NOW)  # the fake mailbox lives at a fixed 'now': do not age out with the real clock
     await connect_account(authed, fake_mail)
     fake_mail.add(*[make_message(f"i{n}", f"ti{n}", f"Mail {n}", "a@example.com", f"body {n}", days_ago=1 + n / 100) for n in range(8)])
     llm.generated[ClassificationDraft] = ClassificationDraft(items=[item("i0", "work", "high", True), item("i1", "work", "medium", True), item("i2", "personal", "low", False),

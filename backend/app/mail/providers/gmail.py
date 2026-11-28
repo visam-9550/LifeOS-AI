@@ -15,7 +15,6 @@ import html
 import re
 from datetime import datetime, timedelta, timezone
 from email.utils import getaddresses, parsedate_to_datetime
-from html.parser import HTMLParser
 from typing import Any, Literal, Protocol
 from urllib.parse import urlencode
 
@@ -24,6 +23,7 @@ import httpx
 from app.core.config import Settings
 from app.core.errors import (EmailProviderUnavailableError, EmailRateLimitedError, EmailReauthRequiredError, EmailScopeError, EmailSendUnknownError,
                              RecordNotFoundError)
+from app.mail.htmltext import clean_text, html_to_text, looks_like_html
 from app.mail.mime import build_raw
 from app.mail.providers.base import (AccountIdentity, AccountRef, AttachmentMeta, DraftPayload, EmailAddress, EmailProvider, Message, MessageSummary,
                                      OAuthTokens, ProviderDraft, SearchPage, SearchQuery, SendResult, Thread)
@@ -46,36 +46,6 @@ FETCH_CONCURRENCY = 8
 
 class TokenSource(Protocol):
     async def access_token(self, account: AccountRef, *, force_refresh: bool = False) -> str: ...
-
-
-class _Text(HTMLParser):
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.parts: list[str] = []
-        self._skip = 0
-
-    def handle_starttag(self, tag, attrs):
-        if tag in ("script", "style", "head"):
-            self._skip += 1
-        elif tag in ("br", "p", "div", "tr", "li", "h1", "h2", "h3"):
-            self.parts.append("\n")
-
-    def handle_endtag(self, tag):
-        if tag in ("script", "style", "head") and self._skip:
-            self._skip -= 1
-
-    def handle_data(self, data):
-        if not self._skip:
-            self.parts.append(data)
-
-
-def html_to_text(markup: str) -> str:
-    parser = _Text()
-    try:
-        parser.feed(markup)
-    except Exception:  # malformed HTML must never fail a read
-        return html.unescape(re.sub(r"<[^>]+>", " ", markup))
-    return re.sub(r"\n{3,}", "\n\n", re.sub(r"[ \t]+", " ", "".join(parser.parts))).strip()
 
 
 def _b64(data: str) -> bytes:
@@ -121,7 +91,8 @@ def _decode(part: dict[str, Any]) -> str:
 
 
 def extract_body(payload: dict[str, Any]) -> str:
-    """Prefer text/plain; fall back to text converted from HTML. Attachments are skipped."""
+    """The readable text of a message. text/plain is preferred, but it is converted from HTML when it is really HTML source or only a
+    stub ("view this email in your browser") next to a much longer HTML part, which is how marketing mail is built. Attachments are skipped."""
     plain, markup = [], []
     for part in _walk(payload):
         if part.get("filename"):
@@ -131,7 +102,15 @@ def extract_body(payload: dict[str, Any]) -> str:
             plain.append(_decode(part))
         elif mime == "text/html":
             markup.append(_decode(part))
-    return "\n".join(p for p in plain if p).strip() or html_to_text("\n".join(markup))
+    plain_text = "\n".join(p for p in plain if p).strip()
+    if plain_text and looks_like_html(plain_text):
+        plain_text = html_to_text(plain_text)
+    html_text = html_to_text("\n".join(markup)) if markup else ""
+    if not plain_text:
+        return html_text
+    if html_text and len(plain_text) < 120 and len(html_text) > 3 * len(plain_text):
+        return html_text
+    return clean_text(plain_text)
 
 
 def parse_attachments(message_id: str, payload: dict[str, Any]) -> list[AttachmentMeta]:
@@ -282,6 +261,27 @@ class GmailProvider(EmailProvider):
             return resp
 
     # ------------------------------------------------------------------ reading
+    async def mailbox_counts(self, account: AccountRef) -> dict[str, int]:
+        """Gmail's own totals (labels and profile): exact, cheap, and allowed by gmail.readonly. A label that cannot be read is simply left out."""
+        async def label(name: str) -> dict[str, Any]:
+            try:
+                return self._json(await self._request(account, "GET", f"/labels/{name}", retries=1))
+            except (EmailProviderUnavailableError, EmailRateLimitedError):
+                return {}
+
+        async def profile() -> dict[str, Any]:
+            try:
+                return self._json(await self._request(account, "GET", "/profile", retries=1))
+            except (EmailProviderUnavailableError, EmailRateLimitedError):
+                return {}
+        inbox, starred, sent, drafts, prof = await asyncio.gather(label("INBOX"), label("STARRED"), label("SENT"), label("DRAFT"), profile())
+        out: dict[str, int] = {}
+        for key, value in (("all_mail", prof.get("messagesTotal")), ("inbox", inbox.get("messagesTotal")), ("inbox_unread", inbox.get("messagesUnread")),
+                           ("starred", starred.get("messagesTotal")), ("sent", sent.get("messagesTotal")), ("drafts", drafts.get("messagesTotal"))):
+            if isinstance(value, int):
+                out[key] = value
+        return out
+
     async def search(self, account: AccountRef, query: SearchQuery) -> SearchPage:
         q = build_gmail_query(query)
         params: dict[str, Any] = {"maxResults": query.page_size, **({"q": q} if q else {}), **({"pageToken": query.page_token} if query.page_token else {})}

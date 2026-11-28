@@ -5,7 +5,6 @@ message -> run the LangGraph workflow (which saves the assistant reply only afte
 generation) -> on failure keep the user message and record the failure separately.
 """
 import logging
-import pprint
 import time
 from collections.abc import AsyncIterator
 from typing import Any
@@ -105,7 +104,6 @@ class AssistantService:
             final: dict[str, Any] = {}
             try:
                 async for mode, chunk in self._graph.astream(state, stream_mode=["custom", "values"]):
-                    pprint(f"assistant_service.run: mode={mode} chunk={chunk}")
                     if mode == "custom":
                         yield chunk  # {"type": "intent" | "token", ...}
                     else:
