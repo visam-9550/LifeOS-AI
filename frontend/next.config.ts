@@ -10,6 +10,7 @@ if (process.env.NETLIFY || process.env.VERCEL || process.env.CI) {
   }
 }
 
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   output: "standalone",
