@@ -2,6 +2,14 @@ import type { NextConfig } from "next";
 
 const backendUrl = process.env.BACKEND_URL ?? "http://localhost:8000";
 
+// A hosted build (Netlify, Vercel, CI) cannot reach "localhost": every /api/v1 call (login included) would fail. Say so loudly in the build log.
+if (process.env.NETLIFY || process.env.VERCEL || process.env.CI) {
+  if (!process.env.BACKEND_URL || /localhost|127\.0\.0\.1/.test(backendUrl)) {
+    console.warn(`\n⚠  BACKEND_URL is ${process.env.BACKEND_URL ? `"${backendUrl}"` : "not set"}. Set it to the public URL of the FastAPI backend ` +
+      "(Netlify: Site configuration > Environment variables), then redeploy. Until then sign-in and all API calls will fail.\n");
+  }
+}
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   output: "standalone",

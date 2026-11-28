@@ -1,0 +1,14 @@
+# Netlify settings for the Next.js frontend (Netlify's base directory is `frontend`).
+# These override the build settings in the Netlify UI, so a dev command there can no longer hang the deploy.
+[build]
+  # `next build` finishes; `next dev` (npm run dev) starts a server that never exits and the deploy times out.
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  # Next.js 16 needs Node 20.9 or newer.
+  NODE_VERSION = "22"
+  NEXT_TELEMETRY_DISABLED = "1"
+  # BACKEND_URL is NOT set here on purpose: set it in Netlify (Site configuration > Environment variables) to the public
+  # https URL of the FastAPI backend, e.g. https://api.your-domain.com. The browser calls /api/v1 on this site and Next.js
+  # forwards it there; the value is read at build time, so redeploy after changing it.
