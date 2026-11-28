@@ -153,7 +153,8 @@ test.describe("assistant", () => {
     await setSessionCookies(page.context());
     await mockApi(page, state);
     await page.goto("/dashboard");
-    await page.getByRole("button", { name: "Log out" }).click();
+    await page.getByRole("button", { name: "Account menu" }).click();
+    await page.getByRole("menuitem", { name: "Log out" }).click();
     await expect(page).toHaveURL(/\/login$/);
     expect(state.loggedIn).toBe(false);
   });

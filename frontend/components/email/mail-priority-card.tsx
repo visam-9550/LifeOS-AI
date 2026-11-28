@@ -52,7 +52,7 @@ export function PriorityCard({ item, categories, onOpen, onFeedback }: {
       <div className="space-y-1.5 text-sm sm:pl-[3.25rem]">
         {item.summary && <p>{item.summary}</p>}
         {item.importance_reason && <p className="text-muted-foreground"><span className="font-medium text-foreground">Why it matters: </span>{item.importance_reason}</p>}
-        {item.recommended_action && <p className="flex gap-1.5"><Lightbulb className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden /><span><span className="font-medium">Next step: </span>{item.recommended_action}</span></p>}
+        {item.recommended_action && <p className="flex gap-1.5"><Lightbulb className="mt-0.5 size-4 shrink-0 text-gold-ink" aria-hidden /><span><span className="font-medium">Next step: </span>{item.recommended_action}</span></p>}
         {item.signals.length > 0 && <p className="text-xs text-muted-foreground">Based on your settings: {item.signals.join(" · ")}</p>}
       </div>
 

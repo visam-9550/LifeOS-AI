@@ -48,7 +48,7 @@ export function SettingsPanel() {
   return (
     <div className="mx-auto max-w-2xl space-y-8 p-6 sm:p-10">
       <header>
-        <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+        <h1 className="page-title">Settings</h1>
         <p className="text-sm text-muted-foreground">Manage your profile and how the assistant looks and behaves.</p>
       </header>
 
@@ -80,7 +80,7 @@ export function SettingsPanel() {
               role="radio"
               aria-checked={prefs.theme === value}
               onClick={() => void update({ preferences: { theme: value } })}
-              className={cn("flex flex-col items-center gap-1.5 rounded-xl border p-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring", prefs.theme === value ? "border-primary bg-accent text-accent-foreground" : "hover:bg-accent/50")}
+              className={cn("flex flex-col items-center gap-1.5 rounded-xl border p-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring bg-card shadow-xs", prefs.theme === value ? "border-primary bg-accent text-accent-foreground" : "hover:bg-accent/50")}
             >
               <Icon className="size-5" aria-hidden />{label}
             </button>

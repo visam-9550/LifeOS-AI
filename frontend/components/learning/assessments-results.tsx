@@ -58,7 +58,7 @@ function ResultCard({ n, x }: { n: number; x: ResultItem }) {
   const verdict = pct >= 100 ? { Icon: CheckCircle2, text: "Correct", color: "var(--viz-good)" } : pct > 0 ? { Icon: CircleHelp, text: "Partly correct", color: "var(--viz-warning)" } : { Icon: XCircle, text: "Incorrect", color: "var(--viz-critical)" };
   const code = x.type === "coding";
   return (
-    <li className="space-y-2 rounded-xl border p-4 text-sm">
+    <li className="space-y-2 rounded-xl border p-4 text-sm bg-card shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="font-medium">{n}. {x.question}</p>
         <span className="flex items-center gap-1.5 font-medium"><verdict.Icon className="size-4" style={{ color: verdict.color }} aria-hidden />{verdict.text} ({pct}%)</span>

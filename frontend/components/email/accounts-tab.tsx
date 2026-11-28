@@ -71,7 +71,7 @@ export function AccountsTab() {
           : error && !data ? <ErrorState error={error} onRetry={reload} />
           : accounts.length === 0 ? <EmptyState title="No account connected" hint="Connect Gmail below to search, summarise and draft replies. Your password is never shared with LifeOS." />
           : (
-            <ul className="divide-y rounded-xl border" aria-label="Connected accounts">
+            <ul className="divide-y rounded-xl border bg-card shadow-xs" aria-label="Connected accounts">
               {accounts.map((a) => (
                 <li key={a.id} className="flex flex-wrap items-center gap-3 p-4">
                   <Mail className="size-5 shrink-0 text-muted-foreground" aria-hidden />

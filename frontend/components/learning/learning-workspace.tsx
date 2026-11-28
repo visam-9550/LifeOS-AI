@@ -52,7 +52,7 @@ export function LearningWorkspace() {
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-8">
       <header className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Learning &amp; career</h1>
+        <h1 className="page-title">Learning &amp; career</h1>
         <p className="text-sm text-muted-foreground">
           Progress and skill levels here come from what you completed and from assessments. Lessons, plans and questions are AI-generated; code is never run for you.
         </p>
@@ -62,8 +62,8 @@ export function LearningWorkspace() {
         {TABS.map((tab, i) => (
           <button key={tab.id} id={`tab-${tab.id}`} role="tab" type="button" aria-selected={tab.id === active.id} aria-controls={`panel-${tab.id}`}
                   tabIndex={tab.id === active.id ? 0 : -1} onClick={() => select(tab.id)} onKeyDown={(e) => onKeyDown(e, i)}
-                  className={cn("-mb-px shrink-0 border-b-2 px-3 py-2 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                    tab.id === active.id ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>
+                  className={cn("-mb-px shrink-0 rounded-t-md border-b-2 px-3 py-2.5 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                    tab.id === active.id ? "border-gold text-foreground" : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground")}>
             {tab.label}
           </button>
         ))}

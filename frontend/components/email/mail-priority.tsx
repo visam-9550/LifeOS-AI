@@ -146,7 +146,7 @@ export function MailPriority({ accountId, onOpen }: { accountId: string; onOpen:
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label="Priority levels">
               {tiles.map((t) => (
                 <button key={t.id} type="button" aria-pressed={filter === t.id} onClick={() => setFilter(filter === t.id ? "all" : t.id)}
-                        className={cn("rounded-xl border p-3 text-left outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring", t.style, filter === t.id && "ring-2 ring-ring")}>
+                        className={cn("rounded-xl border p-3 text-left outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring bg-card shadow-xs", t.style, filter === t.id && "ring-2 ring-ring")}>
                   <span className="block text-2xl font-semibold leading-none">{t.value}</span>
                   <span className="mt-1 block text-sm font-medium">{t.label}</span>
                   <span className="block text-xs opacity-80">{PRIORITY_HINT[t.id as keyof typeof PRIORITY_HINT]}</span>

@@ -43,7 +43,7 @@ export function SenderEditor({ senders, onChange }: { senders: SenderPref[]; onC
       </div>
       {value.trim() && <p className="text-xs text-muted-foreground">Will be matched as: {KIND_LABEL[kind].toLowerCase()}.</p>}
       {senders.length > 0 && (
-        <ul className="divide-y rounded-xl border" aria-label="Important senders">
+        <ul className="divide-y rounded-xl border bg-card shadow-xs" aria-label="Important senders">
           {senders.map((s, i) => (
             <li key={`${s.kind}:${s.value}`} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
               <span className="min-w-0 flex-1 break-all font-medium">{s.value}<span className="ml-2 text-xs font-normal text-muted-foreground">{KIND_LABEL[s.kind]}</span></span>

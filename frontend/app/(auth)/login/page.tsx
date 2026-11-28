@@ -11,7 +11,7 @@ export default function LoginPage() {
     <AuthShell
       title="Welcome back"
       subtitle="Sign in to continue to your assistant."
-      footer={<>New to LifeOS AI? <Link href="/register" className="font-medium text-primary hover:underline">Create an account</Link></>}
+      footer={<>New to LifeOS AI? <Link href="/register" className="font-medium text-gold-ink hover:underline">Create an account</Link></>}
     >
       <Suspense fallback={null}><LoginForm /></Suspense>
     </AuthShell>

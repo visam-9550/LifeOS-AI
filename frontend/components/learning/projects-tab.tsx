@@ -159,7 +159,7 @@ export function ProjectsTab() {
         {list.loading && !list.data ? <LoadingBlock label="Loading projects" /> : list.error ? <ErrorState error={list.error} onRetry={list.reload} />
           : (list.data?.items.length ?? 0) === 0 ? <EmptyState title="No projects yet" hint="Create one above to get a plan with milestones." />
           : <ul className="grid gap-4 sm:grid-cols-2">{list.data!.items.map((p) => (
-            <li key={p.id} className="space-y-3 rounded-xl border p-4">
+            <li key={p.id} className="space-y-3 rounded-xl border p-4 bg-card shadow-xs">
               <div><p className="font-medium">{p.title}</p><p className="text-xs text-muted-foreground">{p.topic} · {p.level}</p></div>
               <Meter label="Progress" percent={p.progress_percent} level={p.progress_percent >= 100 ? "done" : "ok"} figure={`${p.milestones_done} of ${p.milestones.length} milestones done`} />
               <Button type="button" variant="outline" size="sm" onClick={() => setSelected(p.id)}>Open<span className="sr-only">: {p.title}</span></Button>

@@ -21,7 +21,7 @@ export function AssistantMessage({ message, showConfidence = false, defaultExpan
 
   return (
     <article className="flex gap-3" aria-label="Assistant message" aria-busy={streaming}>
-      <span className="mt-1 flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary" aria-hidden>
+      <span className="mt-1 flex size-8 shrink-0 items-center justify-center gold-gradient rounded-full text-charcoal shadow-xs" aria-hidden>
         <Sparkles className="size-4" />
       </span>
       <div className="min-w-0 max-w-3xl flex-1">

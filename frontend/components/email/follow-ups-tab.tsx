@@ -20,7 +20,7 @@ function FollowUpList({ title, description, items, empty, onDraft, onRemind }: {
   return (
     <SectionCard title={title} description={description}>
       {items.length === 0 ? <p className="text-sm text-muted-foreground">{empty}</p> : (
-        <ul className="divide-y rounded-xl border">
+        <ul className="divide-y rounded-xl border bg-card shadow-xs">
           {items.map((i) => (
             <li key={i.thread_id} className="space-y-2 p-3 text-sm">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -74,7 +74,7 @@ export function FollowUpsTab() {
                         onDraft={setDrafting} onRemind={setReminding} />
           <SectionCard title="Things you promised" description="Open commitments found in your conversations.">
             {f.your_open_commitments.length === 0 ? <EmptyState title="No open commitments" hint="Commitments appear here after action items are extracted from a conversation." /> : (
-              <ul className="divide-y rounded-xl border">
+              <ul className="divide-y rounded-xl border bg-card shadow-xs">
                 {f.your_open_commitments.map((c) => (
                   <li key={c.id} className="space-y-1.5 p-3 text-sm">
                     <p className="break-words">{c.text}</p>

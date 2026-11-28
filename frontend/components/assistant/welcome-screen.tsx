@@ -12,7 +12,7 @@ const PROMPTS = [
 export function WelcomeScreen({ name, onPick, disabled }: { name?: string; onPick: (text: string) => void; disabled?: boolean }) {
   return (
     <div className="mx-auto flex max-w-2xl flex-col items-center px-4 py-10 text-center sm:py-16">
-      <span className="flex size-14 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-lg shadow-primary/20">
+      <span className="flex size-14 items-center justify-center gold-gradient rounded-2xl text-charcoal shadow-lg shadow-[#d4a84f]/25">
         <Sparkles className="size-7" aria-hidden />
       </span>
       <h1 className="mt-5 text-2xl font-semibold tracking-tight sm:text-3xl">
@@ -30,9 +30,9 @@ export function WelcomeScreen({ name, onPick, disabled }: { name?: string; onPic
             type="button"
             disabled={disabled}
             onClick={() => onPick(text)}
-            className="flex items-start gap-3 rounded-xl border bg-card p-3 text-left text-sm shadow-xs transition-colors outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+            className="flex items-start gap-3 rounded-xl border bg-card p-3 text-left text-sm shadow-xs transition-[background-color,border-color,box-shadow] outline-none hover:border-gold/40 hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
           >
-            <Icon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+            <Icon className="mt-0.5 size-4 shrink-0 text-gold-ink" aria-hidden />
             <span>{text}</span>
           </button>
         ))}

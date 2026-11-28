@@ -85,7 +85,7 @@ function RoadmapBody({ r, busy, patch, onOpenLesson }: { r: Roadmap; busy: boole
             <section key={ph.id} aria-label={ph.title} className="space-y-3">
               <h3 className="font-semibold">{ph.title}</h3>
               {ph.modules.map((m) => (
-                <details key={m.id} className="rounded-xl border p-4" open>
+                <details key={m.id} className="rounded-xl border p-4 bg-card shadow-xs" open>
                   <summary className="flex cursor-pointer flex-wrap items-center gap-2 font-medium">
                     {m.title}{m.completed && <Badge variant="accent"><CheckCircle2 className="size-3" aria-hidden />Module completed</Badge>}
                   </summary>

@@ -22,7 +22,7 @@ function Prose({ text, valid, onCite }: { text: string; valid: Set<number>; onCi
   return (
     <p className="whitespace-pre-wrap break-words">
       {splitMarkers(text, valid).map((p, i) => p.type === "cite"
-        ? <button key={i} type="button" onClick={() => onCite(p.n)} aria-label={`Citation ${p.n}`} className="mx-0.5 rounded px-1 align-baseline text-xs font-semibold text-primary underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring">{p.label}</button>
+        ? <button key={i} type="button" onClick={() => onCite(p.n)} aria-label={`Citation ${p.n}`} className="mx-0.5 rounded px-1 align-baseline text-xs font-semibold text-gold-ink underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring">{p.label}</button>
         : <Fragment key={i}>{p.text}</Fragment>)}
     </p>
   );

@@ -126,7 +126,7 @@ export function MailAiReply({ threadId, accountId, onClose }: { threadId: string
   return (
     <section aria-label="Reply with AI" className="space-y-4 rounded-2xl border bg-card p-4 shadow-sm">
       <header className="flex items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2 text-sm font-semibold"><Sparkles className="size-4 text-primary" aria-hidden />Reply with AI</h3>
+        <h3 className="flex items-center gap-2 text-sm font-semibold"><Sparkles className="size-4 text-gold-ink" aria-hidden />Reply with AI</h3>
         <Button type="button" variant="ghost" size="icon-sm" aria-label="Close reply" onClick={() => { if (draft) void discard(); else onClose(); }}><X /></Button>
       </header>
 

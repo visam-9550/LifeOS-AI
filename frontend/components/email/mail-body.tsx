@@ -11,7 +11,7 @@ function Prose({ text }: { text: string }) {
         <p key={i} className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
           {tokenize(para).map((t, j) =>
             t.kind === "link" ? (
-              <a key={j} href={t.href} target="_blank" rel="noopener noreferrer nofollow" title={t.href} className="text-primary underline-offset-2 hover:underline">{shortUrl(t.text)}</a>
+              <a key={j} href={t.href} target="_blank" rel="noopener noreferrer nofollow" title={t.href} className="text-gold-ink underline-offset-2 hover:underline">{shortUrl(t.text)}</a>
             ) : <span key={j}>{t.text}</span>)}
         </p>
       ))}

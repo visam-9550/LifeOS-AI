@@ -21,12 +21,12 @@ export function AiAnalysis({ analysis, showConfidence = false, defaultExpanded =
   const confidence = typeof analysis.confidence === "number" ? Math.round(analysis.confidence * 100) : null;
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="mt-3 rounded-xl border bg-muted/40 text-sm" data-testid="ai-analysis">
-      <CollapsibleTrigger className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
+    <Collapsible open={open} onOpenChange={setOpen} className="surface-ai mt-3 text-sm" data-testid="ai-analysis">
+      <CollapsibleTrigger className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left font-medium outline-none hover:bg-gold/10 focus-visible:ring-2 focus-visible:ring-ring">
         {open ? <ChevronDown className="size-4" aria-hidden /> : <ChevronRight className="size-4" aria-hidden />}
-        <Cpu className="size-4 text-primary" aria-hidden />
+        <Cpu className="size-4 text-gold-ink" aria-hidden />
         AI Analysis
-        <Badge variant="accent" className="ml-auto">{intentLabel(analysis.primary_intent)}</Badge>
+        <Badge variant="ai" className="ml-auto">{intentLabel(analysis.primary_intent)}</Badge>
       </CollapsibleTrigger>
       <CollapsibleContent className="space-y-3 px-3 pt-1 pb-3">
         <Row label="Primary intent"><Badge>{analysis.primary_intent}</Badge></Row>
@@ -51,12 +51,12 @@ export function AiAnalysis({ analysis, showConfidence = false, defaultExpanded =
         )}
 
         <Collapsible open={whyOpen} onOpenChange={setWhyOpen}>
-          <CollapsibleTrigger className="flex items-center gap-1.5 rounded-md text-xs font-medium text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
+          <CollapsibleTrigger className="flex items-center gap-1.5 rounded-md text-xs font-medium text-gold-ink outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
             {whyOpen ? <ChevronDown className="size-3.5" aria-hidden /> : <ChevronRight className="size-3.5" aria-hidden />}
             Why this intent?
           </CollapsibleTrigger>
           <CollapsibleContent>
-            <p className="mt-1.5 rounded-lg bg-background px-3 py-2 text-sm leading-relaxed">{analysis.intent_reason}</p>
+            <p className="mt-1.5 rounded-lg bg-card px-3 py-2 text-sm leading-relaxed">{analysis.intent_reason}</p>
           </CollapsibleContent>
         </Collapsible>
 
@@ -65,7 +65,7 @@ export function AiAnalysis({ analysis, showConfidence = false, defaultExpanded =
           <Row label="Model estimate">
             <div className="flex items-center gap-2" title="A signal estimated by the model; not a calibrated probability.">
               <div className="h-1.5 w-24 overflow-hidden rounded-full bg-border" role="presentation">
-                <div className="h-full bg-primary" style={{ width: `${confidence}%` }} />
+                <div className="h-full bg-gold" style={{ width: `${confidence}%` }} />
               </div>
               <span>{confidence}%</span>
               <Info className="size-3.5 text-muted-foreground" aria-label="Model-estimated signal, not a calibrated probability" />

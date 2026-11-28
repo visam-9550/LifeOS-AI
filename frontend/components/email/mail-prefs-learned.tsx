@@ -38,7 +38,7 @@ export function LearnedPanel({ items, enabled, onToggle, accountId, onChange }: 
       {items.length === 0 ? (
         <p className="flex items-center gap-2 rounded-lg bg-muted/40 p-3 text-xs text-muted-foreground"><Brain className="size-4 shrink-0" aria-hidden />Nothing learned yet. After a few corrections, the patterns show up here for you to review.</p>
       ) : (
-        <ul className="divide-y rounded-xl border" aria-label="Learned from your corrections">
+        <ul className="divide-y rounded-xl border bg-card shadow-xs" aria-label="Learned from your corrections">
           {items.map((i) => (
             <li key={`${i.kind}:${i.key}`} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
               {i.direction === "up" ? <TrendingUp className="size-4 shrink-0 text-emerald-600" aria-label="Ranked higher" /> : <TrendingDown className="size-4 shrink-0 text-amber-600" aria-label="Ranked lower" />}

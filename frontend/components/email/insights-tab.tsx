@@ -14,7 +14,7 @@ const RANGES = [7, 30, 90].map((d) => ({ value: String(d), label: `Last ${d} day
 
 function Stat({ label, value, note }: { label: string; value: string | number; note?: string }) {
   return (
-    <div className="rounded-xl border p-4">
+    <div className="rounded-xl border p-4 bg-card shadow-xs">
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className="mt-1 text-2xl font-semibold tabular-nums">{value}</dd>
       {note && <p className="mt-1 text-xs text-muted-foreground">{note}</p>}

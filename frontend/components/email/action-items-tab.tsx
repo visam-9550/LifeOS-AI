@@ -69,7 +69,7 @@ export function ActionItemsTab() {
         {FILTERS.map((f) => <Button key={f.id} type="button" size="sm" variant={status === f.id ? "default" : "outline"} aria-pressed={status === f.id} onClick={() => setStatus(f.id)}>{f.label}</Button>)}
       </div>
       {eventMessage && (
-        <div role="alert" className="flex items-start gap-3 rounded-xl border p-4 text-sm">
+        <div role="alert" className="flex items-start gap-3 rounded-xl border p-4 text-sm bg-card shadow-xs">
           <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
           <p className="flex-1">{eventMessage}</p>
           <Button type="button" size="sm" variant="ghost" onClick={() => setEventMessage(null)}>Dismiss</Button>

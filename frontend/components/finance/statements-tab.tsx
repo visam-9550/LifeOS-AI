@@ -83,7 +83,7 @@ export function StatementsTab() {
         {!list.data && list.loading && <LoadingBlock lines={2} label="Loading statements" />}
         {list.data && list.data.items.length === 0 && <EmptyState title="No statements yet" hint="Export a CSV from your bank and upload it above." />}
         {list.data && list.data.items.length > 0 && (
-          <ul className="divide-y rounded-xl border">
+          <ul className="divide-y rounded-xl border bg-card shadow-xs">
             {list.data.items.map((s) => (
               <li key={s.id}>
                 <button type="button" aria-pressed={selected === s.id} onClick={() => setSelected(selected === s.id ? null : s.id)}
@@ -164,7 +164,7 @@ function StatementDetail({ id, onChanged, onDeleted }: { id: string; onChanged: 
             <EmptyState title="No rows in this view" />
           ) : (
             <>
-              <div className="overflow-x-auto rounded-xl border">
+              <div className="overflow-x-auto rounded-xl border bg-card shadow-xs">
                 <table className="w-full text-sm">
                   <caption className="sr-only">Statement rows</caption>
                   <thead className="bg-muted/50 text-left text-xs text-muted-foreground"><tr>

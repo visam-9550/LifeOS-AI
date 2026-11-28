@@ -38,7 +38,7 @@ export function CategoriesTab() {
         {!cats.data && cats.loading && <LoadingBlock lines={4} label="Loading categories" />}
         <ul className="grid gap-3 md:grid-cols-2">
           {items.map((c) => (
-            <li key={c.slug} className="rounded-xl border p-3">
+            <li key={c.slug} className="rounded-xl border p-3 bg-card shadow-xs">
               <div className="flex items-center justify-between gap-2">
                 <p className="font-medium">{c.name} <span className="text-xs font-normal text-muted-foreground">({c.kind})</span></p>
                 {c.system ? <Badge variant="secondary">built-in</Badge> : (
@@ -73,7 +73,7 @@ export function CategoriesTab() {
         {!rules.data && rules.loading && <LoadingBlock lines={2} label="Loading rules" />}
         {rules.data && rules.data.items.length === 0 && <EmptyState title="No learned rules yet" hint="They appear after you correct an automatic category." />}
         {rules.data && rules.data.items.length > 0 && (
-          <ul className="divide-y rounded-xl border">
+          <ul className="divide-y rounded-xl border bg-card shadow-xs">
             {rules.data.items.map((r) => (
               <li key={r.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
                 <span>“{r.pattern}” → <strong className="capitalize">{r.category}</strong>{r.subcategory && ` · ${r.subcategory.replace(/_/g, " ")}`} <span className="text-xs text-muted-foreground">used {r.hits}×</span></span>

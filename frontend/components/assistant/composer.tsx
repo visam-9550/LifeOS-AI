@@ -57,7 +57,7 @@ export function Composer({ onSend, loading = false, disabled = false, autoFocusK
       className="mx-auto w-full max-w-3xl px-4 pb-4"
       onSubmit={(e) => { e.preventDefault(); void submit(); }}
     >
-      <div className="rounded-2xl border bg-card p-2 shadow-sm transition-shadow focus-within:ring-[3px] focus-within:ring-ring/30">
+      <div className="rounded-2xl border bg-card p-2 shadow-sm transition-shadow focus-within:border-gold/60 focus-within:ring-[3px] focus-within:ring-gold/15">
         <Textarea
           ref={ref}
           value={value}

@@ -43,7 +43,7 @@ export function FinanceWorkspace() {
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-8">
       <header className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Finance</h1>
+        <h1 className="page-title">Finance</h1>
         <p className="text-sm text-muted-foreground">Everything here comes from the transactions you recorded or imported. Nothing is estimated, and no money is ever moved.</p>
       </header>
 
@@ -51,8 +51,8 @@ export function FinanceWorkspace() {
         {TABS.map((tab, i) => (
           <button key={tab.id} id={`tab-${tab.id}`} role="tab" type="button" aria-selected={tab.id === active.id} aria-controls={`panel-${tab.id}`}
                   tabIndex={tab.id === active.id ? 0 : -1} onClick={() => select(tab.id)} onKeyDown={(e) => onKeyDown(e, i)}
-                  className={cn("-mb-px shrink-0 border-b-2 px-3 py-2 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                    tab.id === active.id ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>
+                  className={cn("-mb-px shrink-0 rounded-t-md border-b-2 px-3 py-2.5 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                    tab.id === active.id ? "border-gold text-foreground" : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground")}>
             {tab.label}
           </button>
         ))}

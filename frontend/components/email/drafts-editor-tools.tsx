@@ -41,7 +41,7 @@ export function RewriteTools({ disabled, ensureSaved, onDraft }: ToolProps) {
   }
   const off = disabled || busy;
   return (
-    <section aria-labelledby="rw-h" className="space-y-3 rounded-xl border p-4">
+    <section aria-labelledby="rw-h" className="space-y-3 rounded-xl border p-4 bg-card shadow-xs">
       <h3 id="rw-h" className="flex items-center gap-2 text-sm font-semibold"><Sparkles className="size-4" aria-hidden />Improve the text</h3>
       <p className="text-xs text-muted-foreground">
         A rewrite changes wording only. If it would add new facts, names, dates or numbers the server rejects it and your draft stays as it is.
@@ -140,7 +140,7 @@ export function AttachmentsPanel({ draft, disabled, onDraft }: Omit<ToolProps, "
   }
 
   return (
-    <section aria-labelledby="att-h" className="space-y-3 rounded-xl border p-4">
+    <section aria-labelledby="att-h" className="space-y-3 rounded-xl border p-4 bg-card shadow-xs">
       <h3 id="att-h" className="flex items-center gap-2 text-sm font-semibold"><Paperclip className="size-4" aria-hidden />Attachments</h3>
       <p className="text-xs text-muted-foreground">
         Files are only attached when you add them here, never automatically. Up to {MAX_ATTACHMENTS} files and 10 MB in total. Allowed: {ALLOWED_EXTENSIONS.map((e) => `.${e}`).join(" ")}.

@@ -15,7 +15,7 @@ export function UserMessage({ message, onRetry, retryDisabled }: Props) {
   const failed = message.status === "failed";
   return (
     <article className="flex flex-col items-end gap-1" aria-label="Your message">
-      <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-primary px-4 py-2.5 text-[15px] leading-relaxed break-words whitespace-pre-wrap text-primary-foreground shadow-xs sm:max-w-[75%]">
+      <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-charcoal px-4 py-2.5 text-[15px] leading-relaxed break-words whitespace-pre-wrap text-[#fafaf9] shadow-xs dark:bg-[#3f3f46] sm:max-w-[75%]">
         {message.content}
       </div>
       <div className="flex items-center gap-2 pr-1 text-xs text-muted-foreground">

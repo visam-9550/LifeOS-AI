@@ -10,7 +10,7 @@ export default function RegisterPage() {
     <AuthShell
       title="Create your workspace"
       subtitle="Start organising your life with an AI assistant."
-      footer={<>Already have an account? <Link href="/login" className="font-medium text-primary hover:underline">Sign in</Link></>}
+      footer={<>Already have an account? <Link href="/login" className="font-medium text-gold-ink hover:underline">Sign in</Link></>}
     >
       <RegisterForm />
     </AuthShell>

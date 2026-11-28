@@ -63,7 +63,7 @@ function Workspace() {
   return (
     <div className="mx-auto max-w-[1500px] space-y-5 p-3 sm:p-6">
       <header className="space-y-1">
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Email</h1>
+        <h1 className="page-title">Email</h1>
         <p className="text-sm text-muted-foreground">
           Mail is read from your connected account and summaries quote the real messages. AI only writes drafts: nothing is sent until you confirm the exact content.
         </p>
@@ -73,8 +73,8 @@ function Workspace() {
         {TABS.map((tab, i) => (
           <button key={tab.id} id={`tab-${tab.id}`} role="tab" type="button" aria-selected={tab.id === active.id} aria-controls={`panel-${tab.id}`}
                   tabIndex={tab.id === active.id ? 0 : -1} onClick={() => select(tab.id)} onKeyDown={(e) => onKeyDown(e, i)}
-                  className={cn("-mb-px shrink-0 border-b-2 px-3 py-2 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                    tab.id === active.id ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>
+                  className={cn("-mb-px shrink-0 rounded-t-md border-b-2 px-3 py-2.5 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                    tab.id === active.id ? "border-gold text-foreground" : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground")}>
             {tab.label}
             {!!tabCounts[tab.id]?.value && (
               <span title={`${tabCounts[tab.id].value} ${tabCounts[tab.id].label}`} className="ml-1.5 rounded-full bg-primary/15 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-foreground">

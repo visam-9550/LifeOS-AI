@@ -28,7 +28,7 @@ export function LessonView({ lessonId, onBack }: { lessonId: string; onBack: () 
     <div className="space-y-6">
       <Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft />Back to roadmap</Button>
       {lesson.error && <ErrorState error={lesson.error} onRetry={lesson.reload} />}
-      {!lesson.data && !lesson.error && <div className="rounded-xl border p-6"><Spinner label="Preparing your lesson. The first time you open a lesson it is generated, which can take up to a minute." /></div>}
+      {!lesson.data && !lesson.error && <div className="rounded-xl border p-6 bg-card shadow-xs"><Spinner label="Preparing your lesson. The first time you open a lesson it is generated, which can take up to a minute." /></div>}
       {lesson.data && <LessonBody key={lesson.data.id} lesson={lesson.data} />}
     </div>
   );

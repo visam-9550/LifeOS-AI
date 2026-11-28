@@ -156,7 +156,7 @@ function FoundActions({ result, checking, rechecking, failed, onCheckAgain }: {
   return (
     <section aria-label="Action items found" className="space-y-2 rounded-2xl border bg-card p-4 text-sm" aria-live="polite">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2 font-semibold"><ListChecks className="size-4 text-primary" aria-hidden />Action items in this conversation</h3>
+        <h3 className="flex items-center gap-2 font-semibold"><ListChecks className="size-4 text-gold-ink" aria-hidden />Action items in this conversation</h3>
         {again}
       </div>
       <ul className="space-y-2">

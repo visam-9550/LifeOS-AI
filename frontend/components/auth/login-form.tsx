@@ -55,7 +55,7 @@ export function LoginForm() {
           <input id="remember_me" type="checkbox" className="size-4 rounded border-input accent-primary" {...register("remember_me")} />
           <Label htmlFor="remember_me" className="font-normal">Remember me</Label>
         </div>
-        <Link href="/forgot-password" className="text-sm text-primary hover:underline">Forgot password?</Link>
+        <Link href="/forgot-password" className="text-sm text-gold-ink hover:underline">Forgot password?</Link>
       </div>
       {formError && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{formError}</p>}
       <Button type="submit" className="w-full" size="lg" disabled={isSubmitting}>

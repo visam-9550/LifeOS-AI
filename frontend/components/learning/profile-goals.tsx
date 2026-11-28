@@ -45,7 +45,7 @@ export function ProfileGoals() {
       {goals.data && items.length === 0 && <EmptyState title={showAll ? "No goals yet" : "No active goals"} hint="Create a goal, then build a roadmap for it." action={<Button size="sm" onClick={() => setCreating(true)}><Plus />Create a goal</Button>} />}
       <ul className="grid gap-3 md:grid-cols-2">
         {items.map((g) => (
-          <li key={g.id} className="space-y-2 rounded-xl border p-4 text-sm">
+          <li key={g.id} className="space-y-2 rounded-xl border p-4 text-sm bg-card shadow-xs">
             <div className="flex items-start justify-between gap-2">
               <h3 className="font-semibold">{g.topic}</h3>
               <Badge variant={g.status === "active" ? "secondary" : "outline"}>{g.status}</Badge>

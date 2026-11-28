@@ -26,7 +26,7 @@ export function ExecutionHistory() {
       {data.data && (
         <>
           {shown.length === 0 ? <EmptyState title="No operations recorded" hint={action ? "Nothing matches this action." : "Operations appear here as you use your mail."} /> : (
-            <div className="overflow-x-auto rounded-xl border">
+            <div className="overflow-x-auto rounded-xl border bg-card shadow-xs">
               <table className="w-full text-sm">
                 <caption className="sr-only">Mail operations, newest first</caption>
                 <thead className="bg-muted/50 text-left text-xs text-muted-foreground">

@@ -49,7 +49,7 @@ export function AssessmentTake({ assessment: a, onResults, onCancel }: { assessm
       <Notes notes={[a.note]} />
       <ol className="space-y-5">
         {a.questions.map((q, i) => (
-          <li key={q.id} className="space-y-2 rounded-xl border p-4 text-sm">
+          <li key={q.id} className="space-y-2 rounded-xl border p-4 text-sm bg-card shadow-xs">
             <fieldset disabled={busy} className="space-y-2">
               <legend className="font-medium">{i + 1}. {q.text}</legend>
               <p className="flex flex-wrap gap-1.5"><Badge variant="outline">{q.type}</Badge><Badge variant="outline">{q.topic}</Badge><Badge variant="secondary">{q.difficulty}</Badge></p>
