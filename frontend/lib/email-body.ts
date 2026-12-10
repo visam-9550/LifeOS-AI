@@ -32,6 +32,11 @@ export function cleanBody(raw: string): string {
   return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
+/** Like cleanBody, for short rich text such as Google Calendar descriptions, which are HTML even with a single tag ("<p>Agenda</p>", "a<br>b"). */
+export function cleanRichText(raw: string): string {
+  return cleanBody(/<\/?[a-z][^>]*>/i.test(raw) ? htmlToPlain(raw) : raw);
+}
+
 // ---------------------------------------------------------------- structure: the message itself, then the quoted history Gmail folds away
 export interface Block { kind: "text" | "quote"; text: string }
 

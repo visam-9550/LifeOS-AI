@@ -1,12 +1,15 @@
 """Generates the user-facing reply (and clarification questions / conversation titles)."""
 from collections.abc import AsyncIterator
+from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
 from app.agents.registry import AGENT_REGISTRY
 from app.agents.supervisor.intent_classifier import ContextMessage
 from app.prompts.system_prompt import (ASSISTANT_SYSTEM_PROMPT, CLARIFICATION_PROMPT, HANDOFF_CONTEXT_TEMPLATE)
+from app.schemas.assistant import FollowUp
 from app.schemas.intent import Intent, IntentResult
+from app.services.follow_ups import propose
 from app.services.llm_service import LLMProvider
 
 
@@ -16,8 +19,16 @@ def history_to_messages(history: list[ContextMessage]) -> list[BaseMessage]:
 
 
 class ResponseGenerator:
-    def __init__(self, llm: LLMProvider) -> None:
+    def __init__(self, llm: LLMProvider, settings: Any = None) -> None:
         self._llm = llm
+        self._settings = settings  # read at call time (assistant_follow_ups can be switched without a restart)
+
+    async def follow_ups(self, *, user_message: str, reply: str, clarification: bool) -> FollowUp | None:
+        """Suggested questions / next steps for a conversational reply (None when switched off or when nothing useful came back)."""
+        if self._settings is None or not getattr(self._settings, "assistant_follow_ups", False) or not reply.strip():
+            return None
+        return await propose(self._llm, user_message=user_message, reply=reply, clarification=clarification,
+                             timeout=getattr(self._settings, "assistant_follow_up_timeout_seconds", 12.0))
 
     def build_messages(self, *, message: str, history: list[ContextMessage], summary: str | None,
                        user_context: dict, intent: IntentResult, handoff: bool,

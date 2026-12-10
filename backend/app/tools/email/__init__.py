@@ -93,6 +93,7 @@ class ConvertToolIn(BaseModel):
     to: Annotated[str, BeforeValidator(lambda v: (v or "task").strip().lower())] = "task"
     due_date: Opt = Field(default=None, max_length=40)
     remind_at: Opt = Field(default=None, max_length=40)
+    start: Opt = Field(default=None, max_length=40, description="For a calendar event: ISO date or date-time (default: the deadline in the email)")
 
 
 class DraftsListIn(BaseModel):
@@ -213,13 +214,45 @@ def register(registry: ToolRegistry, mail: MailSuite) -> None:
         rows, new, dropped = await mail.actions.extract(ctx.user_id, thread_id, i.account)
         return ActionsToolOut(result=an.ActionListOut(items=[ActionService.view(x) for x in rows], thread_id=thread_id, new=new, dropped_unsupported=dropped), other_conversations=others)
 
-    async def draft(ctx: ToolContext, i: DraftToolIn) -> dr.DraftOut:
+    async def address_for(ctx: ToolContext, name: str, account: str | None) -> str:
+        """'Raj' -> 'Raj <raj@acme.com>' from people in the user's own mail (senders and recipients). One match is used; several or none ask."""
+        if "@" in name:
+            return name
         try:
-            data = dr.DraftGenerateIn(kind="new", instruction=i.instruction, tone=i.tone, length=i.length, to=[x.strip() for x in (i.to or "").split(";") if x.strip()],
+            _, found = await mail.search.find_threads(ctx.user_id, person=name, about=None, account_hint=account, limit=15)
+        except Exception:  # noqa: BLE001  mailbox not connected/unreachable: ask for the address instead
+            found = []
+        key = name.lower()
+        people: dict[str, str] = {}
+        for m in found:
+            for a in [m.sender, *(getattr(m, "to", None) or [])]:
+                if a and a.email and (key in (a.name or "").lower() or key in a.email.split("@")[0].lower()):
+                    people.setdefault(a.email.lower(), a.name or name)
+        if len(people) == 1:
+            email, display = next(iter(people.items()))
+            return f"{display} <{email}>"
+        if people:
+            raise ToolValidationError(f"Which address for {name}? Options include: {', '.join(list(people)[:6])}")
+        raise ToolValidationError(f"I don't have an email address for {name}. What is it?")
+
+    async def draft(ctx: ToolContext, i: DraftToolIn) -> dr.DraftOut:
+        recipients = [x.strip() for x in (i.to or "").replace(",", ";").split(";") if x.strip()]
+        recipients = [await address_for(ctx, r, i.account) for r in recipients]
+        try:
+            data = dr.DraftGenerateIn(kind="new", instruction=i.instruction, tone=i.tone, length=i.length, to=recipients,
                                       subject=i.subject, account_id=i.account)
         except Exception as exc:
             raise ToolValidationError("The tone must be professional, formal, friendly, concise, persuasive, polite or technical, and the length short, medium or long.") from exc
-        return await mail.drafts.view(ctx.user_id, await mail.drafts.generate(ctx.user_id, data))
+        doc = await mail.drafts.generate(ctx.user_id, data)
+        if not (doc.get("subject") or "").strip() and (doc.get("body") or "").strip():
+            # no subject given: use the best suggested one, so the draft isn't blocked on "Add a subject" (the user can still change it)
+            try:
+                ideas = await mail.drafts.subjects(ctx.user_id, str(doc["_id"]))
+                if ideas:
+                    doc = await mail.drafts.update(ctx.user_id, str(doc["_id"]), dr.DraftPatchIn(subject=ideas[0]))
+            except Exception:  # noqa: BLE001  a subject suggestion is a convenience; the draft itself is saved
+                pass
+        return await mail.drafts.view(ctx.user_id, doc)
 
     async def reply(ctx: ToolContext, i: ReplyToolIn) -> dr.DraftOut:
         thread_id, _ = await pick_thread(ctx, i)
@@ -242,8 +275,11 @@ def register(registry: ToolRegistry, mail: MailSuite) -> None:
                 raise ToolValidationError("When should the reminder fire? Give a date and time.")
             item, created = await mail.actions.to_reminder(ctx.user_id, i.item, remind_at=i.remind_at)
             return an.ConvertedOut(item=ActionService.view(item), created={"kind": "reminder", "id": str(created.id)})
-        await mail.actions.to_event(ctx.user_id, i.item)  # calendar: honest refusal
-        raise ToolValidationError("Choose task or reminder.")
+        if i.to in ("event", "calendar", "calendar event", "meeting"):
+            item, event = await mail.actions.to_event(ctx.user_id, i.item, start=i.start or i.due_date)
+            return an.ConvertedOut(item=ActionService.view(item), created={"kind": "event", "id": event.id, "title": event.title, "when": event.when},
+                                   note="Created because you asked. It is now in your Google Calendar.")
+        raise ToolValidationError("Choose task, reminder or event.")
 
     async def attachments(ctx: ToolContext, i: AttachmentRefIn) -> AttachmentsToolOut:
         if not i.attachment:
@@ -312,7 +348,9 @@ def register(registry: ToolRegistry, mail: MailSuite) -> None:
                 + (f"Before it can be sent: {' '.join(blocking)}" if blocking else "It looks ready. Tell me to send it and I will ask you to confirm the exact content first.") + f"  [draft id {o.id}]")
 
     def convert_text(o: an.ConvertedOut) -> str:
-        return f"Created a {o.created['kind']} from that action item: “{o.item.text}”."
+        kind = "calendar event" if o.created["kind"] == "event" else o.created["kind"]
+        when = f" ({o.created['when']})" if o.created.get("when") else ""
+        return f"Created a {kind}{when} from that action item: “{o.item.text}”."
 
     def send_text(o: sd.SendEmailOut) -> str:
         return f"Sent “{o.subject}” to {', '.join(o.to)} from {o.account}. Your email provider confirmed it (message id {o.provider_message_id})."
@@ -367,7 +405,7 @@ def register(registry: ToolRegistry, mail: MailSuite) -> None:
                  timeout_seconds=LLM_TIMEOUT, render=draft_text, describe=lambda i: "Write a reply draft", **P),
         ToolSpec("email_list_drafts", "LIST_EMAIL_DRAFTS", E, "List the user's email drafts", DraftsListIn, DraftsOut, list_drafts, Cat.READ, idempotency="read_only",
                  render=lambda o: "No drafts." if not o.items else "Your drafts:\n" + "\n".join(f"  - {d.subject or '(no subject)'} to {', '.join(x.email for x in d.to) or 'nobody'} [{d.status}] id {d.id}" for d in o.items)),
-        ToolSpec("email_convert_action", "CONVERT_EMAIL_ACTION", E, "Turn an extracted email action item into a task or reminder", ConvertToolIn, an.ConvertedOut, convert, Cat.INTERNAL_WRITE,
+        ToolSpec("email_convert_action", "CONVERT_EMAIL_ACTION", E, "Turn an extracted email action item into a task, a reminder or a Google Calendar event", ConvertToolIn, an.ConvertedOut, convert, Cat.INTERNAL_WRITE,
                  render=convert_text, describe=lambda i: f"Create a {i.to} from an email action item"),
         ToolSpec("email_attachments", "LIST_EMAIL_ATTACHMENTS", E, "List the attachments of an email, or summarise one plain-text attachment (never opens risky files)", AttachmentRefIn, AttachmentsToolOut, attachments,
                  Cat.READ, idempotency="read_only", timeout_seconds=LLM_TIMEOUT, render=attachments_text, **P),

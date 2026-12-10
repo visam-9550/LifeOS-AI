@@ -8,6 +8,11 @@ export interface UserPreferences {
   expand_analysis: boolean;
   /** IANA zone (e.g. "Asia/Kolkata") used to interpret dates and times in tasks, reminders and reports. */
   timezone: string;
+  /** Mirror reminders into Google Calendar (phone alerts even when LifeOS is closed). */
+  sync_reminders_to_calendar?: boolean;
+  /** Working hours "Plan my day" fills (HH:MM, local). */
+  planner_day_start?: string;
+  planner_day_end?: string;
 }
 
 export interface User {
@@ -115,6 +120,22 @@ export interface IntentAnalysis {
   execution_status?: ExecutionStatus;
 }
 
+/** A question the assistant needs answered (required) or would like answered (optional); `options` are ready-made answers. */
+export interface FollowUpQuestion {
+  question: string;
+  field: string | null;
+  required: boolean;
+  options: string[];
+}
+
+/** What comes after a reply: questions still needed before the request can be completed, one-click next steps, and links. */
+export interface FollowUp {
+  lead: string | null;
+  questions: FollowUpQuestion[];
+  suggestions: string[];
+  links: { label: string; href: string }[];
+}
+
 export interface MessageMetadata {
   intents?: Intent[];
   confidence?: number;
@@ -124,6 +145,8 @@ export interface MessageMetadata {
   requires_action?: boolean;
   extracted_entities?: ExtractedEntity[];
   execution_summary?: string;
+  execution?: Execution | null;
+  follow_up?: FollowUp | null;
 }
 
 export interface ApiMessage {
@@ -167,6 +190,7 @@ export interface ChatResponse {
   extracted_entities: ExtractedEntity[];
   execution_status: ExecutionStatus;
   execution?: Execution | null;
+  follow_up?: FollowUp | null;
   created_at: string;
 }
 
@@ -188,7 +212,10 @@ export interface UiMessage {
   content: string;
   createdAt: string;
   status: "sending" | "streaming" | "done" | "failed";
-  analysis?: IntentAnalysis;
+  /** Server-side outcome of the turn (e.g. "executed", "clarification_needed", "awaiting_confirmation"). */
+  executionStatus?: ExecutionStatus;
+  execution?: Execution | null;
+  followUp?: FollowUp | null;
   error?: string;
   errorCode?: string;
   clientRequestId?: string;

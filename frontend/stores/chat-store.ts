@@ -5,7 +5,7 @@ import { streamChat } from "@/services/assistant";
 import { ApiError } from "@/services/api-client";
 import { listMessages } from "@/services/conversations";
 import { useConversationStore } from "@/stores/conversation-store";
-import type { ApiMessage, ChatResponse, IntentAnalysis, UiMessage } from "@/types";
+import type { ApiMessage, ChatResponse, Execution, UiMessage } from "@/types";
 
 interface ChatState {
   conversationId: string | null;
@@ -18,6 +18,8 @@ interface ChatState {
   /** Returns an error string when the input is rejected (e.g. empty), otherwise null. */
   send: (raw: string) => Promise<string | null>;
   retry: (messageId: string) => Promise<void>;
+  /** Keeps a message's execution card in step with the server after Confirm / Cancel. */
+  setExecution: (messageId: string, execution: Execution) => void;
   open: (conversationId: string) => Promise<void>;
   loadOlder: () => Promise<void>;
   reset: () => void;
@@ -27,21 +29,7 @@ let epoch = 0; // bumped on reset/open so stale async results are discarded
 
 export function fromApiMessage(m: ApiMessage): UiMessage {
   const meta = m.metadata ?? {};
-  const analysis: IntentAnalysis | undefined =
-    m.role === "assistant" && m.intent
-      ? {
-          primary_intent: m.intent,
-          intents: meta.intents?.length ? meta.intents : [m.intent],
-          target_agents: m.target_agents,
-          intent_reason: m.intent_reason ?? "",
-          confidence: meta.confidence,
-          requires_action: meta.requires_action,
-          requires_clarification: meta.requires_clarification,
-          clarification_question: meta.clarification_question,
-          extracted_entities: meta.extracted_entities,
-          execution_status: meta.execution_status,
-        }
-      : undefined;
+  const assistant = m.role === "assistant";
   return {
     id: m.id,
     role: m.role,
@@ -49,23 +37,14 @@ export function fromApiMessage(m: ApiMessage): UiMessage {
     createdAt: m.created_at,
     status: m.role === "user" && m.status === "failed" ? "failed" : "done",
     error: m.role === "user" && m.status === "failed" ? "This message did not get a response." : undefined,
-    analysis,
+    executionStatus: assistant ? meta.execution_status : undefined,
+    execution: assistant ? meta.execution ?? null : undefined,
+    followUp: assistant ? meta.follow_up ?? null : undefined,
   };
 }
 
-function analysisFromResponse(r: ChatResponse): IntentAnalysis {
-  return {
-    primary_intent: r.primary_intent,
-    intents: r.intents,
-    target_agents: r.target_agents,
-    intent_reason: r.intent_reason,
-    confidence: r.confidence,
-    requires_action: r.requires_action,
-    requires_clarification: r.requires_clarification,
-    clarification_question: r.clarification_question,
-    extracted_entities: r.extracted_entities,
-    execution_status: r.execution_status,
-  };
+function outcomeFromResponse(r: ChatResponse): Pick<UiMessage, "executionStatus" | "execution" | "followUp"> {
+  return { executionStatus: r.execution_status, execution: r.execution ?? null, followUp: r.follow_up ?? null };
 }
 
 export const useChatStore = create<ChatState>((set, get) => {
@@ -90,7 +69,6 @@ export const useChatStore = create<ChatState>((set, get) => {
         { conversation_id: get().conversationId, content, client_request_id: clientRequestId },
         {
           onConversation: (d) => alive() && set({ conversationId: d.conversation_id }),
-          onIntent: (analysis) => alive() && patch(assistantLocalId, { analysis }),
           onToken: (text) =>
             alive() &&
             set((s) => ({ messages: s.messages.map((m) => (m.id === assistantLocalId ? { ...m, content: m.content + text } : m)) })),
@@ -101,7 +79,7 @@ export const useChatStore = create<ChatState>((set, get) => {
         conversationId: result.conversation_id,
         messages: s.messages.map((m) => {
           if (m.id === assistantLocalId)
-            return { ...m, id: result.message_id, content: result.response, createdAt: result.created_at, status: "done", analysis: analysisFromResponse(result) };
+            return { ...m, id: result.message_id, content: result.response, createdAt: result.created_at, status: "done", ...outcomeFromResponse(result) };
           if (m.id === userLocalId) return { ...m, id: result.user_message_id, status: "done" };
           return m;
         }),
@@ -134,6 +112,10 @@ export const useChatStore = create<ChatState>((set, get) => {
     historyError: null,
     hasMore: false,
     nextCursor: null,
+
+    setExecution(messageId, execution) {
+      patch(messageId, { execution });
+    },
 
     async send(raw) {
       if (get().sending) return null; // prevent duplicate submissions while a request is in flight

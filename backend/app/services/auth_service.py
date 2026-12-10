@@ -42,6 +42,8 @@ class AuthService:
 
     async def register(self, payload: RegisterRequest, user_agent: str | None) -> IssuedSession:
         user = await self._users.create(payload.full_name, str(payload.email), await hash_password(payload.password))
+        if payload.timezone and payload.timezone != user.preferences.timezone:
+            user = await self._users.update(user.id, {"preferences.timezone": payload.timezone}) or user
         audit("register", user_id=str(user.id))
         return await self._issue(user, remember=False, user_agent=user_agent)
 

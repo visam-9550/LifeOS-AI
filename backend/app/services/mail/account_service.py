@@ -8,6 +8,7 @@ from typing import Any, Literal
 from bson import ObjectId
 
 from app.core.config import Settings
+from app.calendar.google import CALENDAR_SCOPES, calendar_access
 from app.core.errors import (EmailAccountError, EmailNotConfiguredError, EmailOAuthStateError, EmailReauthRequiredError, EmailScopeError,
                              ProviderNotConnectedError, RecordNotFoundError)
 from app.core.logging import audit
@@ -36,16 +37,34 @@ class AccountService:
 
     # ------------------------------------------------------------------ connect
     async def authorize(self, user_id: ObjectId, provider: str, *, access: Literal["read", "read_write"] = "read_write", return_to: str | None = None,
-                        login_hint: str | None = None) -> str:
+                        login_hint: str | None = None, calendar: Literal["read", "read_write"] | None = None) -> str:
+        """`calendar`: also ask for Google Calendar permission on the same Google connection. Reconnecting an account that already uses Calendar keeps
+        asking for it, so reconnecting mail never silently removes Calendar (and the reverse)."""
         if not self.configured():
             raise EmailNotConfiguredError()
         impl = self._registry.get(provider)
+        if calendar is None and login_hint:
+            existing = await self._connections.find_one(user_id, {"provider": provider, "email": login_hint.strip().lower()})
+            if existing and existing.get("status") != "disconnected" and existing.get("calendar_enabled") is not False:
+                kept = calendar_access(existing.get("scopes", []))
+                calendar = kept if kept != "none" else None
+        extra = CALENDAR_SCOPES[calendar] if calendar and provider == "gmail" else ()
         raw_state, state_hash = oauth.new_state()
         verifier, challenge = oauth.pkce_pair()
         await self._states.create(user_id=user_id, state_hash=state_hash, verifier=verifier, provider=provider, access=access,
                                   return_to=oauth.safe_return_to(return_to), expires_at=utcnow() + timedelta(seconds=self._s.email_oauth_state_ttl_seconds))
         audit("email_oauth_started", user_id=str(user_id), provider=provider, access=access)
+        if extra:
+            return impl.authorization_url(state=raw_state, code_challenge=challenge, redirect_uri=self._s.google_oauth_redirect_uri, access=access,
+                                          login_hint=login_hint, extra_scopes=extra)
         return impl.authorization_url(state=raw_state, code_challenge=challenge, redirect_uri=self._s.google_oauth_redirect_uri, access=access, login_hint=login_hint)
+
+    async def return_to_for(self, user_id: ObjectId, state: str | None) -> str | None:
+        """Where the sign-in started (e.g. /calendar), read before the state is used up; None when unknown."""
+        if not state:
+            return None
+        record = await self._states.peek(user_id, oauth.hash_state(state))
+        return record.get("return_to") if record else None
 
     async def complete(self, user_id: ObjectId, provider: str, *, code: str, state: str) -> tuple[dict[str, Any], str]:
         """Finish the flow: validate the one-time state, exchange the code, store metadata + encrypted tokens. Returns (connection, return_to)."""
@@ -65,7 +84,7 @@ class AccountService:
             raise EmailScopeError("Google did not grant offline access, so the connection could not be kept. Connect again and accept all requested permissions.")
         doc = await self._connections.upsert(user_id, provider, identity.email, {
             "name": identity.name, "scopes": tokens.scopes, "access": "read_write" if "compose" in ref.capabilities else "read", "status": "active",
-            "connected_at": utcnow(), "last_error": None, "disconnected_at": None})
+            "connected_at": utcnow(), "last_error": None, "disconnected_at": None, "calendar_enabled": calendar_access(tokens.scopes) != "none"})
         await self._credentials.store(user_id, doc["_id"], tokens)
         audit("email_account_connected", user_id=str(user_id), provider=provider, connection_id=str(doc["_id"]), access=doc["access"])
         return doc, record["return_to"]

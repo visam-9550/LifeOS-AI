@@ -312,7 +312,10 @@ class ExecutionService:
             return ("Here is what I'm about to do. Nothing has been done yet:\n" + "\n".join(lines)
                     + f"\n\nPlease confirm or cancel.{expiry}" + notes)
         if status is ExecutionState.COMPLETED:
-            lines = [f"- {s.summary or s.description}" for s in self._steps_in_order(record)]
+            done = self._steps_in_order(record)
+            if len(done) == 1:  # one action: its result is the whole answer
+                return (done[0].summary or done[0].description) + notes
+            lines = [f"- {s.summary or s.description}" for s in done]
             return "All done:\n" + "\n".join(lines) + notes
         if status is ExecutionState.PARTIALLY_COMPLETED:
             parts = []
@@ -333,10 +336,12 @@ class ExecutionService:
                 # Not a failure: the user only mentioned something. Say nothing was changed and how to go ahead.
                 what = "; ".join(s.description for s in self._steps_in_order(record)) if record.plan else "that"
                 return (f"I haven't changed anything, because you only mentioned it. {what}\n\n"
-                        "If you want me to go ahead, ask me directly, for example: \"Record it\" or \"Add that expense\".") + notes
+                        "If you want me to go ahead, just say \"Yes, go ahead\".") + notes
             if any(s.error_message for s in record.steps.values()) and record.plan:
-                reason += "\n" + "\n".join(f"- {s.description}: {s.error_message}" for s in self._steps_in_order(record)
-                                           if s.status == StepState.FAILED.value and s.error_message)
+                extra = [f"- {s.description}: {s.error_message}" for s in self._steps_in_order(record)
+                         if s.status == StepState.FAILED.value and s.error_message and s.error_message.strip() != reason.strip()]
+                if extra:  # the step's own message adds something (it is not just the same error repeated)
+                    reason += "\n" + "\n".join(extra)
             return f"I couldn't do that. {reason}" + notes
         if status is ExecutionState.CANCELLED:
             return "Cancelled. Nothing was changed."
@@ -351,8 +356,11 @@ class ExecutionService:
             ExecutionState.COMPLETED.value: "executed",
             ExecutionState.PARTIALLY_COMPLETED.value: "partially_executed",
             ExecutionState.CANCELLED.value: "execution_cancelled",
-        }.get(record.status, "clarification_needed" if (record.error or {}).get("code") == "missing_required_entity"
-              and record.status == ExecutionState.FAILED.value
+        }.get(record.status, "clarification_needed" if record.status == ExecutionState.FAILED.value and (
+              (record.error or {}).get("code") in ("missing_required_entity", "ambiguous_reference", "ambiguous_category")
+              # a detail the user gave doesn't fit (or one is missing) before anything ran: the reply asks for it, so it is a question
+              or ((record.error or {}).get("code") == "tool_validation_failed" and not any(s.status == "SUCCEEDED" for s in record.steps.values()))
+              or any(s.error_code in ("ambiguous_reference", "ambiguous_category") for s in record.steps.values()))
               else "execution_failed" if record.status in (ExecutionState.FAILED.value, ExecutionState.EXPIRED.value)
               else "execution_pending")
 

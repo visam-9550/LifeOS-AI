@@ -17,6 +17,11 @@ class Task(MongoModel):
     due_at: datetime | None = None
     due_date_only: bool = False  # the user gave a date without a time (due at end of that local day)
     plan: str | None = None  # label of the plan this task was created from
+    estimate_minutes: int | None = None  # how long the user expects it to take (planning uses 30 min when unknown)
+    list_name: str | None = None  # a list / project the task belongs to, e.g. "Work"
+    subtasks: list[dict[str, Any]] = Field(default_factory=list)  # [{"id", "title", "done"}] checklist steps
+    scheduled_start: datetime | None = None  # time block given by "Plan my day" (UTC)
+    scheduled_end: datetime | None = None
     created_at: datetime
     updated_at: datetime
     completed_at: datetime | None = None
@@ -39,3 +44,21 @@ class Reminder(MongoModel):
     updated_at: datetime
     last_run_at: datetime | None = None
     history: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class DayPlan(MongoModel):
+    """The time-blocked plan for one local date (one per user and date; re-planning replaces it)."""
+    id: PyObjectId = Field(alias="_id")
+    user_id: PyObjectId
+    date: str  # YYYY-MM-DD in `timezone`
+    timezone: str
+    window_start: datetime
+    window_end: datetime
+    blocks: list[dict[str, Any]] = Field(default_factory=list)
+    unscheduled: list[dict[str, Any]] = Field(default_factory=list)
+    deferred: int = 0
+    free_minutes: int = 0
+    notes: list[str] = Field(default_factory=list)
+    calendar_checked: bool = False
+    created_at: datetime
+    updated_at: datetime

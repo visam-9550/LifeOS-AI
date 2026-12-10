@@ -1,5 +1,6 @@
 """Composition root: builds every repository/service once and exposes them via FastAPI dependencies."""
 from dataclasses import dataclass
+from typing import Any
 
 from app.agents.registry import AgentRegistry
 from app.agents.supervisor.intent_classifier import IntentClassifier
@@ -44,7 +45,16 @@ from app.learning.rag.retriever import Retriever
 from app.learning.rag.vector_store import QdrantStore
 import httpx
 
+from app.calendar.google import GoogleCalendarClient
 from app.mail.crypto import TokenCipher
+from app.services.calendar_service import CalendarService
+from app.research.reader import PageReader
+from app.research.search import build_search_provider
+from app.services.research_service import ResearchService
+from app.services.shopping_service import ShoppingService
+from app.services.notification_service import NotificationService
+from app.services.reminder_calendar_sync import ReminderCalendarSync
+from app.services.reminder_scheduler import ReminderScheduler
 from app.mail.providers.gmail import GmailProvider
 from app.mail.providers.registry import EmailProviderRegistry
 from app.mail.repositories import ConnectionRepository, CredentialRepository, OAuthStateRepository
@@ -127,6 +137,12 @@ class Container:
     learning_profile_service: ProfileService
     learning: LearningSuite
     mail: MailSuite
+    calendar: CalendarService | None = None
+    notifications: Any = None
+    reminder_scheduler: Any = None
+    reminder_sync: Any = None
+    research: ResearchService | None = None
+    shopping: ShoppingService | None = None
 
 
 
@@ -138,13 +154,14 @@ def build_container(settings: Settings, db: Database, llm: LLMProvider | None = 
     context = ContextService(settings, messages, conversations, llm)
     classifier = IntentClassifier(llm)
     titles = TitleService(llm, conversations)
-    nodes = AssistantNodes(users=users, context=context, classifier=classifier, responder=ResponseGenerator(llm),
+    nodes = AssistantNodes(users=users, context=context, classifier=classifier, responder=ResponseGenerator(llm, settings),
                            messages=messages, conversations=conversations,
                            is_executable=lambda i: agents.is_executable(i))  # resolved late: `agents` is built below
 
     # --- Module 2: registries, permission/planning/execution services, execution graph nodes ---
     tools = ToolRegistry()
-    planner_service = PlannerService(TaskRepository(db), ReminderRepository(db))
+    planner_service = PlannerService(TaskRepository(db), ReminderRepository(db), OwnedRepository(db.day_plans), llm)
+    planner_service.users = users
     transactions_repo = TransactionRepository(db)
     categorization = CategorizationService(CategoryRepository(db), CategoryRuleRepository(db), transactions_repo,
                                            CategoryClassifier(llm))
@@ -212,11 +229,25 @@ def build_container(settings: Settings, db: Database, llm: LLMProvider | None = 
     mail_suite.followups = FollowUpService(settings, mail_search, mail_suite.actions, mail_audit)
     mail_suite.counts = MailCounts(settings, mail_search, OwnedRepository(db.email_action_items), OwnedRepository(db.email_drafts), mail_suite.priority, mail_suite.followups)
     mail_suite.insights = MailInsights(settings, mail_search, OwnedRepository(db.email_thread_summaries), OwnedRepository(db.email_drafts), OwnedRepository(db.email_action_items))
+    calendar_service = CalendarService(settings, mail_accounts, mail_connections, GoogleCalendarClient(settings, mail_http, mail_tokens), users)
+    mail_suite.actions.calendar = calendar_service
+    planner_service.calendar = calendar_service  # meetings are busy time when planning a day
+    notifications = NotificationService(OwnedRepository(db.notifications))
+    reminder_scheduler = ReminderScheduler(settings, db.reminders, db.tasks, users, notifications)
+    reminder_sync = ReminderCalendarSync(calendar_service, users, db.reminders)
+    planner_service.on_reminder_change = reminder_sync.on_change
+    research_http = httpx.AsyncClient(follow_redirects=False)
+    research_service = ResearchService(build_search_provider(settings, research_http),
+                                       PageReader(research_http, max_bytes=settings.research_fetch_max_bytes),
+                                       OwnedRepository(db.research_reports), llm, max_sources=settings.research_max_sources)
+    shopping_service = ShoppingService(OwnedRepository(db.shopping_items), research_service, llm)
     register_default_tools(tools, planner=planner_service, finance=finance_service, memory=memory_service,
                            learning=learning_service, categorization=categorization,
                            budgets=budget_service, analytics=analytics_service, recurring=recurring_service,
                            statements=statement_service, goals=goal_service, insights=insights_service,
-                           learning_profile=learning_profile_service, learning_suite=learning_suite, mail_suite=mail_suite)
+                           learning_profile=learning_profile_service, learning_suite=learning_suite, mail_suite=mail_suite,
+                           calendar=calendar_service, research=research_service, research_timeout=settings.research_tool_timeout_seconds,
+                           shopping=shopping_service)
     agents = AgentRegistry(settings, tools)
     providers = providers or EmailProviderStatus(mail_connections)
     executions_repo, confirmations = ExecutionRepository(db), ConfirmationRepository(db)
@@ -245,4 +276,6 @@ def build_container(settings: Settings, db: Database, llm: LLMProvider | None = 
                      execution_service=execution_service, planner_service=planner_service,
                      finance_service=finance_service, categorization_service=categorization, budget_service=budget_service, analytics_service=analytics_service,
                      recurring_service=recurring_service, statement_service=statement_service, goal_service=goal_service, insights_service=insights_service, memory_service=memory_service,
-                     learning_service=learning_service, learning_profile_service=learning_profile_service, learning=learning_suite, mail=mail_suite)
+                     learning_service=learning_service, learning_profile_service=learning_profile_service, learning=learning_suite, mail=mail_suite, calendar=calendar_service,
+                     notifications=notifications, reminder_scheduler=reminder_scheduler, reminder_sync=reminder_sync,
+                     research=research_service, shopping=shopping_service)

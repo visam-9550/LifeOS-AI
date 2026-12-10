@@ -51,19 +51,21 @@ async def gmail_callback(request: Request, code: str | None = Query(None, max_le
 
     def back(path: str, **params: str) -> RedirectResponse:
         query = "&".join(f"{k}={v}" for k, v in params.items())
-        return RedirectResponse(f"{base}{safe_return_to(path)}?{query}", status_code=302)
+        target = safe_return_to(path)
+        return RedirectResponse(f"{base}{target}{'&' if '?' in target else '?'}{query}", status_code=302)
 
     try:
         user = await current_user(request, container)
     except AppError:
         return back("/email", error="session_expired")
+    origin = await container.mail.accounts.return_to_for(user.id, state) or "/email"  # a failed Calendar sign-in goes back to /calendar
     if error or not code or not state:
         audit("email_oauth_denied", user_id=str(user.id), reason=("user_denied" if error == "access_denied" else "incomplete"))
-        return back("/email", error="access_denied" if error == "access_denied" else "incomplete")
+        return back(origin, error="access_denied" if error == "access_denied" else "incomplete")
     try:
         _, return_to = await container.mail.accounts.complete(user.id, "gmail", code=code, state=state)
     except AppError as exc:
-        return back("/email", error=exc.code)
+        return back(origin, error=exc.code)
     return back(return_to, connected="1")
 
 
@@ -222,10 +224,13 @@ async def action_item_to_reminder(item_id: str, payload: an.ConvertReminderIn, u
     return an.ConvertedOut(item=ActionService.view(item), created={"kind": "reminder", "id": str(reminder.id)})
 
 
-@router.post("/action-items/{item_id}/to-event", status_code=409)
-async def action_item_to_event(item_id: str, user: User = Depends(current_user), container: Container = Depends(get_container)) -> dict:
-    await container.mail.actions.to_event(user.id, item_id)
-    return {}
+@router.post("/action-items/{item_id}/to-event", response_model=an.ConvertedOut, status_code=201)
+async def action_item_to_event(item_id: str, payload: an.ConvertEventIn | None = None, user: User = Depends(current_user),
+                               container: Container = Depends(get_container)) -> an.ConvertedOut:
+    body = payload or an.ConvertEventIn()
+    item, event = await container.mail.actions.to_event(user.id, item_id, start=body.start, end=body.end, duration_minutes=body.duration_minutes, calendar=body.calendar)
+    return an.ConvertedOut(item=ActionService.view(item), created={"kind": "event", "id": event.id, "calendar_id": event.calendar_id, "title": event.title,
+                                                                   "when": event.when, "link": event.html_link}, note="Created because you asked. It is now in your Google Calendar.")
 
 
 # ---------------------------------------------------------------- drafts

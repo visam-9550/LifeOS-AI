@@ -267,6 +267,49 @@ class EmailStateError(ExecutionError):
     status_code, code, message, user_error = 409, "email_draft_state", "That draft is not in a state where this can be done.", True
 
 
+class CalendarNotConfiguredError(AppError):
+    status_code, code, message = 503, "calendar_not_configured", "Calendar is not set up on this server yet (no Google OAuth client is configured)."
+
+
+class CalendarReauthRequiredError(ExecutionError):
+    status_code, code, message, user_error = 409, "calendar_reauth_required", "Your Google connection expired or was revoked. Reconnect Google Calendar to continue.", True
+
+
+class CalendarScopeError(ExecutionError):
+    status_code, code, message, user_error = 403, "calendar_scope_missing", "Google Calendar was connected without permission for that. Reconnect it and allow editing.", True
+
+
+class CalendarUnavailableError(ExecutionError):
+    status_code, code, message = 502, "calendar_unavailable", "Google Calendar could not be reached. Nothing was changed. Please try again."
+
+
+class CalendarRateLimitedError(ExecutionError):
+    status_code, code, message = 429, "calendar_rate_limited", "Google Calendar is limiting requests. Please wait a moment and try again."
+
+
+class CalendarWriteUnknownError(ExecutionError):
+    status_code, code, message = 502, "calendar_write_outcome_unknown", "Google Calendar did not confirm the change. It may or may not have been saved: check your calendar before trying again."
+
+
+# ---------------------------------------------------------------- research
+class ResearchNotConfiguredError(AppError):
+    status_code, code, message = 503, "research_not_configured", ("Web research is not set up on this server. Add OPENAI_API_KEY (uses OpenAI web search) "
+                                                                    "or TAVILY_API_KEY to backend/.env and restart.")
+
+
+class ResearchProviderError(ExecutionError):
+    """One web search failed (network, quota, key). A report survives some failed searches; all failing raises ResearchUnavailableError."""
+    status_code, code, message = 502, "research_search_failed", "Web search failed. Please try again."
+
+
+class ResearchUnavailableError(ExecutionError):
+    status_code, code, message = 502, "research_unavailable", "Web search isn't answering right now, so no research was done. Please try again in a minute."
+
+
+class ResearchFetchError(ExecutionError):
+    status_code, code, message, user_error = 422, "research_fetch_failed", "That page could not be read.", True
+
+
 class ExecutionStateError(ExecutionError):
     status_code, code, message, user_error = 409, "invalid_execution_state", "This operation is not in a state that allows that.", True
 

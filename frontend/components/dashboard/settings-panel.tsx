@@ -9,10 +9,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { Switch } from "@/components/ui/switch";
 import { useLogout, useUpdateProfile } from "@/hooks/use-session";
 import { cn } from "@/lib/utils";
 import { profileSchema, type ProfileValues } from "@/schemas/chat";
+import { browserTimeZone } from "@/services/auth";
 import { useAuthStore } from "@/stores/auth-store";
 import type { Theme } from "@/types";
 
@@ -21,6 +21,33 @@ const THEMES: { value: Theme; label: string; icon: typeof Sun }[] = [
   { value: "dark", label: "Dark", icon: Moon },
   { value: "system", label: "System", icon: Monitor },
 ];
+
+function allTimeZones(current: string): string[] {
+  let zones: string[] = [];
+  try {
+    zones = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.("timeZone") ?? [];
+  } catch {
+    zones = [];
+  }
+  const browser = browserTimeZone();
+  return Array.from(new Set(["UTC", current, ...(browser ? [browser] : []), ...zones])).sort((a, b) => (a === "UTC" ? -1 : b === "UTC" ? 1 : a.localeCompare(b)));
+}
+
+function TimeZoneSetting({ value, onChange }: { value: string; onChange: (tz: string) => void }) {
+  const browser = browserTimeZone();
+  return (
+    <div className="flex flex-wrap items-end gap-2">
+      <div className="grid gap-1.5">
+        <Label htmlFor="settings-timezone">Time zone</Label>
+        <select id="settings-timezone" value={value} onChange={(e) => onChange(e.target.value)}
+                className="h-9 min-w-64 rounded-lg border border-input bg-card px-2 text-sm shadow-xs">
+          {allTimeZones(value).map((z) => <option key={z} value={z}>{z.replaceAll("_", " ")}</option>)}
+        </select>
+      </div>
+      {browser && browser !== value && <Button type="button" variant="secondary" size="sm" onClick={() => onChange(browser)}>Use this device&apos;s ({browser})</Button>}
+    </div>
+  );
+}
 
 export function SettingsPanel() {
   const user = useAuthStore((s) => s.user);
@@ -49,7 +76,7 @@ export function SettingsPanel() {
     <div className="mx-auto max-w-2xl space-y-8 p-6 sm:p-10">
       <header>
         <h1 className="page-title">Settings</h1>
-        <p className="text-sm text-muted-foreground">Manage your profile and how the assistant looks and behaves.</p>
+        <p className="text-sm text-muted-foreground">Manage your profile, time zone and how the app looks.</p>
       </header>
 
       <section aria-labelledby="profile-heading" className="space-y-4">
@@ -90,39 +117,28 @@ export function SettingsPanel() {
 
       <Separator />
 
-      <section aria-labelledby="assistant-heading" className="space-y-4">
-        <h2 id="assistant-heading" className="font-semibold">Assistant</h2>
-        <PreferenceRow
-          id="pref-confidence"
-          label="Show confidence estimate"
-          description="Adds the model’s self-reported confidence to the AI Analysis. It is an estimate, not a calibrated probability."
-          checked={prefs.show_confidence}
-          onChange={(v) => void update({ preferences: { show_confidence: v } })}
-        />
-        <PreferenceRow
-          id="pref-expand"
-          label="Expand AI Analysis by default"
-          description="Open the intent details automatically under each assistant reply."
-          checked={prefs.expand_analysis}
-          onChange={(v) => void update({ preferences: { expand_analysis: v } })}
-        />
+      <section aria-labelledby="time-heading" className="space-y-3">
+        <h2 id="time-heading" className="font-semibold">Time zone and working hours</h2>
+        <p className="text-sm text-muted-foreground">Reminders, due dates, your day plan, finance periods and calendar times all use this time zone.</p>
+        <TimeZoneSetting value={prefs.timezone} onChange={(timezone) => void update({ preferences: { timezone } }).then((ok) => ok && toast.success(`Time zone set to ${timezone}`))} />
+        <div className="grid grid-cols-2 gap-3 sm:max-w-sm">
+          <div className="grid gap-1.5">
+            <Label htmlFor="settings-day-start">Day starts</Label>
+            <Input id="settings-day-start" type="time" defaultValue={prefs.planner_day_start ?? "09:00"}
+                   onBlur={(e) => e.target.value && e.target.value !== prefs.planner_day_start && void update({ preferences: { planner_day_start: e.target.value } })} />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="settings-day-end">Day ends</Label>
+            <Input id="settings-day-end" type="time" defaultValue={prefs.planner_day_end ?? "18:00"}
+                   onBlur={(e) => e.target.value && e.target.value !== prefs.planner_day_end && void update({ preferences: { planner_day_end: e.target.value } })} />
+          </div>
+        </div>
+        <p className="text-xs text-muted-foreground">“Plan my day” fills these hours.</p>
       </section>
 
       <Separator />
 
       <Button variant="outline" onClick={() => void logout()}><LogOut />Log out</Button>
-    </div>
-  );
-}
-
-function PreferenceRow({ id, label, description, checked, onChange }: { id: string; label: string; description: string; checked: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <div className="flex items-start justify-between gap-4">
-      <div className="space-y-1">
-        <Label htmlFor={id}>{label}</Label>
-        <p id={`${id}-desc`} className="text-sm text-muted-foreground">{description}</p>
-      </div>
-      <Switch id={id} checked={checked} onCheckedChange={onChange} aria-describedby={`${id}-desc`} />
     </div>
   );
 }

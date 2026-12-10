@@ -49,7 +49,27 @@ class BudgetService:
         return scope
 
     # ------------------------------------------------------------------ create / update
+    async def _known_category(self, user_id: ObjectId, text: str) -> None:
+        """A budget only counts spending in its own category, so a word no transaction can ever have ('food') would silently track nothing.
+        Refuse it and offer the categories that do exist and look related; the user's own free-text categories that have spending are fine."""
+        from app.core.errors import AmbiguousCategoryError
+        from app.services.finance_taxonomy import SYSTEM_CATEGORIES
+        if " ".join(text.lower().split()) == OVERALL:
+            return
+        slug, recognized = await self._cat.resolve(user_id, text)
+        if recognized or await self._cat.find_subcategory(user_id, text):
+            return
+        if await self._tx.count_using_category(user_id, slug):
+            return
+        word = text.lower()
+        related = [c.slug for c in SYSTEM_CATEGORIES if c.kind != "income" and (
+            word in c.name.lower() or any(word in a for a in c.synonyms) or any(word in n.lower() for _, n in c.subcategories))]
+        options = related or [c.slug for c in SYSTEM_CATEGORIES if c.kind != "income"]
+        raise AmbiguousCategoryError(f"There's no '{text}' category, so that budget would never count any spending. Which category should it "
+                                     f"track? Options include: {', '.join(options[:8])}")
+
     async def create(self, user_id: ObjectId, tz: str, data: f.BudgetIn) -> Budget:
+        await self._known_category(user_id, data.category)
         slug, _ = await self._scope(user_id, data.category)
         start, _ = period_bounds(data.period if data.period == "weekly" else "monthly", local_today(tz))
         created = await self._budgets.create(user_id, {

@@ -23,7 +23,8 @@ class MessageResponse(BaseModel):
         # Only whitelisted, user-safe metadata leaves the server (no prompts, no provider details).
         safe_keys = ("intents", "confidence", "requires_clarification", "clarification_question",
                      "execution_status", "requires_action", "extracted_entities", "execution_summary",
-                     "execution")  # Module 2: ExecutionOut snapshot (status, steps, user-facing errors only)
+                     "execution",  # Module 2: ExecutionOut snapshot (status, steps, user-facing errors only)
+                     "follow_up")  # questions still needed + suggested next steps (FollowUp)
         meta = {k: v for k, v in m.metadata.items() if k in safe_keys}
         return cls(id=str(m.id), conversation_id=str(m.conversation_id), role=m.role, content=m.content,
                    intent=m.intent, intent_reason=m.intent_reason, target_agents=m.target_agents,

@@ -30,12 +30,17 @@ class TaskRepository:
             .sort("_id", -1).limit(limit).to_list(length=limit)
         return [Task.model_validate(d) for d in docs]
 
-    async def find_many(self, user_id: ObjectId, *, status: str | None, priority: str | None, limit: int) -> tuple[list[Task], int]:
+    async def find_many(self, user_id: ObjectId, *, status: str | None, priority: str | None, limit: int, list_name: str | None = None,
+                        text: str | None = None) -> tuple[list[Task], int]:
         query: dict[str, Any] = {"user_id": user_id}
         if status:
             query["status"] = status
         if priority:
             query["priority"] = priority
+        if list_name:
+            query["list_name"] = list_name
+        if text:
+            query["title"] = contains_pattern(text)
         total = await self._col.count_documents(query)
         docs = await self._col.find(query).sort("due_at", 1).limit(limit).to_list(length=limit)
         return [Task.model_validate(d) for d in docs], total
@@ -48,6 +53,11 @@ class TaskRepository:
             .sort("due_at", 1).limit(limit).to_list(length=limit)
         return [Task.model_validate(d) for d in docs]
 
+    async def in_range(self, user_id: ObjectId, *, start: datetime, end: datetime, limit: int = 300) -> list[Task]:
+        """Open and done tasks due in [start, end) (for the calendar views)."""
+        docs = await self._col.find({"user_id": user_id, "due_at": {"$gte": start, "$lt": end}}).sort("due_at", 1).limit(limit).to_list(length=limit)
+        return [Task.model_validate(d) for d in docs]
+
     async def update(self, user_id: ObjectId, task_id: ObjectId, changes: dict[str, Any], action: str) -> Task | None:
         now = utcnow()
         result = await self._col.update_one(
@@ -58,6 +68,18 @@ class TaskRepository:
 
     async def delete(self, user_id: ObjectId, task_id: ObjectId) -> bool:
         return (await self._col.delete_one({"_id": task_id, "user_id": user_id})).deleted_count == 1
+
+    async def query(self, user_id: ObjectId, extra: dict[str, Any], *, sort: str = "due_at", direction: int = 1, limit: int = 300) -> list[Task]:
+        docs = await self._col.find({**extra, "user_id": user_id}).sort(sort, direction).limit(limit).to_list(length=limit)
+        return [Task.model_validate(d) for d in docs]
+
+    async def count(self, user_id: ObjectId, extra: dict[str, Any]) -> int:
+        return await self._col.count_documents({**extra, "user_id": user_id})
+
+    async def lists(self, user_id: ObjectId) -> list[str]:
+        """The list names the user's tasks use (for the list picker)."""
+        docs = await self._col.find({"user_id": user_id, "list_name": {"$ne": None}}).limit(1000).to_list(length=1000)
+        return sorted({d["list_name"] for d in docs if d.get("list_name")}, key=str.lower)
 
 
 class ReminderRepository:

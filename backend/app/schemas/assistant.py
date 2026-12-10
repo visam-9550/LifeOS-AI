@@ -38,6 +38,31 @@ class ClassifyRequest(BaseModel):
         return value
 
 
+class FollowUpQuestion(BaseModel):
+    """Something the assistant needs (required) or would like (optional) to know. `options` are ready-made answers the user can pick."""
+    question: str = Field(max_length=300)
+    field: str | None = Field(default=None, max_length=60)
+    required: bool = True
+    options: list[str] = Field(default_factory=list, max_length=8)
+
+
+class FollowUpLink(BaseModel):
+    label: str = Field(max_length=60)
+    href: str = Field(max_length=200, pattern=r"^/[A-Za-z0-9/_\-?=&.]*$")  # same-site paths only
+
+
+class FollowUp(BaseModel):
+    """What comes after a reply: questions that must be answered before the request can be completed, and a few next steps the user can
+    send with one click. `lead` is the short sentence shown above the questions (the full reply text also lists them, for the history)."""
+    lead: str | None = Field(default=None, max_length=300)
+    questions: list[FollowUpQuestion] = Field(default_factory=list, max_length=6)
+    suggestions: list[str] = Field(default_factory=list, max_length=4)
+    links: list[FollowUpLink] = Field(default_factory=list, max_length=3)
+
+    def empty(self) -> bool:
+        return not (self.questions or self.suggestions or self.links)
+
+
 class ChatResponse(BaseModel):
     conversation_id: str
     message_id: str  # assistant message id
@@ -54,6 +79,7 @@ class ChatResponse(BaseModel):
     extracted_entities: list[ExtractedEntity] = []
     execution_status: ExecutionStatus
     execution: ExecutionOut | None = None  # Module 2: present when a specialist execution was planned
+    follow_up: FollowUp | None = None  # questions still needed + suggested next steps
     created_at: datetime
 
 

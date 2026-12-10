@@ -98,8 +98,8 @@ class FinanceService:
                 raise ToolValidationError("To change the currency, also give the amount in the new currency. I never convert currencies.")
             changes["currency"] = patch.currency
         if patch.description is not None:
-            changes["description"] = " ".join(patch.description.split())
-            changes["description_key"] = description_key(changes["description"])
+            changes["description"] = " ".join(patch.description.split()) or None  # "" clears it
+            changes["description_key"] = description_key(changes["description"] or "")
         corrected: tuple[str, str | None] | None = None
         if patch.category is not None:
             slug, implied_sub, recognized = await self._cat.resolve_full(user_id, patch.category)
@@ -195,8 +195,22 @@ class FinanceService:
         if is_object_id(ref):
             found = await self._tx.get(user_id, ObjectId(ref.strip()))
             return choose_one([found] if found else [], ref, "transaction", self._label)
-        return choose_one(await self._tx.find_by_text(user_id, ref), ref, "transaction", self._label)
+        found = await self._tx.find_by_text(user_id, ref)
+        if not found:  # "the Netflix expense", "my lunch payment": retry without the words that only say what kind of record it is
+            core = _strip_filler(ref)
+            if core and core.lower() != ref.strip().lower():
+                found = await self._tx.find_by_text(user_id, core)
+        return choose_one(found, ref, "transaction", self._label)
 
     @staticmethod
     def _label(t: Transaction) -> str:
         return t.description or f"{t.category} {t.amount} {t.currency} on {t.occurred_on}"
+
+
+_FILLER = {"the", "my", "a", "an", "that", "this", "expense", "expenses", "transaction", "transactions", "payment", "payments", "income",
+           "entry", "record", "charge", "purchase", "bill", "today", "yesterday", "today's", "yesterday's"}
+
+
+def _strip_filler(ref: str) -> str:
+    words = [w for w in ref.strip().split() if w.lower().strip(".,'\"") not in _FILLER]
+    return " ".join(words)

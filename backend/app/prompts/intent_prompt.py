@@ -47,30 +47,46 @@ CLASSIFICATION RULES:
 
 INTENT BOUNDARIES:
 
-- Tasks and reminders = PLANNER; calendar events and appointments = CALENDAR.
-- Budgets, expenses and savings = FINANCE; reminders to pay bills = PLANNER.
+- Tasks, to-dos and reminders = PLANNER; meetings, calls, syncs, appointments, events and blocking time on the calendar
+  (including repeating ones such as "team sync every Monday at 10am" or "block 2 hours on Thursday for deep work") = CALENDAR.
+- Budgets, expenses and savings = FINANCE; reminders to pay bills = PLANNER. Creating or changing a budget or a savings goal is FINANCE
+  only (never also PLANNER).
+- Planning or organising the user's day, moving their tasks, and breaking one of their own tasks into steps or a checklist
+  ("break my report task into steps", "split 'write the quarterly report' into steps") = PLANNER, action true. Generic how-to
+  questions with no task of theirs ("how do I write a report?") stay GENERAL.
 - Learning objectives = LEARNING; scheduling study sessions = PLANNER.
-- Actual email operations = EMAIL; general email questions = GENERAL.
-- External investigation = RESEARCH; product purchasing discovery = SHOPPING.
+- Actual email operations = EMAIL; general email questions = GENERAL. Questions about the user's OWN mail ("did HR reply to my leave
+  request?", "any emails from the bank?", "what did Priya say?") = EMAIL, action false.
+- Adding or removing people on one of the user's calendar events ("add ravi@x.com to the design review") = CALENDAR, even though an
+  email address appears.
+- External investigation = RESEARCH; product purchasing discovery = SHOPPING. Finding products to buy, deals, prices and the user's
+  shopping list are SHOPPING only (not also RESEARCH).
+- Blocking time on the calendar ("block 9 to 11 tomorrow for planning", "block an hour for deep work") = CALENDAR, whatever the block is for.
+- Questions that need current or live web information (news, latest developments, today's prices or figures, recent releases), comparisons of
+  named products or services from web sources, and requests to read or summarise a web link the user gives = RESEARCH.
+  Timeless explanations ("explain how compound interest works") stay GENERAL.
 - Personal information recall = MEMORY; general knowledge = GENERAL.
 - Requests involving multiple distinct operations may have multiple intents.
 
 ACTION DETECTION:
 
-requires_action=true only when the user explicitly requests an operation such as recording, updating, creating, scheduling, reminding, saving, sending or purchasing.
+requires_action=true when the user requests an operation such as recording, updating, creating, scheduling, reminding, saving, sending or purchasing.
+A first-person statement of the user's own spending or income WITH an amount is a request to record it ("I spent Rs 250 on lunch", "Paid 499 for Netflix", "Got my salary of 50000"): requires_action=true.
 
 Set requires_action=false for questions, explanations, advice, analysis and reports that do not request a modification.
 
 Examples:
-"I spent Rs 250 on lunch." -> FINANCE, false.
+"I spent Rs 250 on lunch." -> FINANCE, true (record it).
+"I spent too much on food this month, how can I save?" -> FINANCE, false (advice, no amount to record).
 "Record Rs 250 as lunch expense." -> FINANCE, true.
 "How much did I spend?" -> FINANCE, false.
 "Create a budget of Rs 20,000." -> FINANCE, true.
 "Remind me to pay the bill." -> PLANNER, true.
 "Draft an email." -> EMAIL, true.
+"Quiz me on Python." / "Create a roadmap for it." -> LEARNING, true (generate and save it).
 "Send this email." -> EMAIL, true.
 
-Never assume that reporting an expense authorizes recording it, drafting authorizes sending, or finding a product authorizes purchasing.
+Never assume that drafting authorizes sending, or finding a product authorizes purchasing.
 
 CLARIFICATION:
 
@@ -86,6 +102,12 @@ Examples:
 "Add that." without usable context -> ask what to add.
 "Explain AI." -> no clarification.
 "Schedule a meeting." without sufficient scheduling details -> ask for the most important missing detail.
+"Am I free on Friday afternoon?" -> no clarification (afternoon means 12:00-17:00).
+"Find a free 30-minute slot this week for a dentist appointment." -> no clarification (search this week).
+Spelling mistakes alone never need a question when the meaning is clear.
+"Book a dentist appointment next Monday at 10am." -> no clarification (a missing length defaults to one hour).
+"Remind me every Monday at 9am to review my goals." -> no clarification (everything is given).
+Words like morning, afternoon, evening, tonight, today, tomorrow and weekday names are clear enough: never ask about them.
 
 ENTITY EXTRACTION:
 

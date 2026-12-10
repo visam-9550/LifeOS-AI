@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ActionItemsTab } from "@/components/email/action-items-tab";
@@ -46,12 +46,28 @@ describe("ActionItemsTab", () => {
     expect(screen.getByText(/nothing becomes a task or a reminder unless you click it/i)).toBeInTheDocument();
   });
 
-  it("shows the server message for the calendar event button", async () => {
-    vi.mocked(actionItemToEvent).mockRejectedValue(new ApiError(409, "calendar_not_connected", "No calendar is connected, so no event was created."));
+  it("adds an item to Google Calendar from a dialog and shows the server's message when that fails", async () => {
+    vi.mocked(actionItemToEvent).mockRejectedValue(new ApiError(409, "provider_not_connected", "Google Calendar is not connected, so I cannot create an event."));
     const user = userEvent.setup();
     render(<ActionItemsTab />);
     await user.click(await screen.findByRole("button", { name: /Calendar event/ }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("No calendar is connected, so no event was created.");
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Date"), "2099-03-10");
+    await user.click(within(dialog).getByRole("button", { name: "Add event" }));
+    expect(vi.mocked(actionItemToEvent)).toHaveBeenCalledWith("i1", { start: "2099-03-10" });
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Google Calendar is not connected");
+  });
+
+  it("creates a timed event when a time is chosen", async () => {
+    vi.mocked(actionItemToEvent).mockResolvedValue({ item: item({ status: "converted" }), created: { kind: "event", when: "Tue 10 Mar 2099, 15:00–16:00" }, note: "" });
+    const user = userEvent.setup();
+    render(<ActionItemsTab />);
+    await user.click(await screen.findByRole("button", { name: /Calendar event/ }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Date"), "2099-03-10");
+    await user.type(within(dialog).getByLabelText("Time (optional)"), "15:00");
+    await user.click(within(dialog).getByRole("button", { name: "Add event" }));
+    expect(vi.mocked(actionItemToEvent)).toHaveBeenCalledWith("i1", { start: "2099-03-10T15:00", duration_minutes: 60 });
   });
 
   it("converts to a task with an optional due date and priority", async () => {

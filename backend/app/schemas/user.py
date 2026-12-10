@@ -25,6 +25,9 @@ class PreferencesUpdate(BaseModel):
     show_confidence: bool | None = None
     expand_analysis: bool | None = None
     timezone: str | None = Field(default=None, max_length=64)
+    sync_reminders_to_calendar: bool | None = None
+    planner_day_start: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    planner_day_end: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
 
     @field_validator("timezone")
     @classmethod

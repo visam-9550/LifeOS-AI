@@ -42,7 +42,7 @@ async def test_save_preference_stores_provenance_and_consent(authed, llm, db):
 
 async def test_nothing_is_saved_without_an_explicit_request(authed, llm, db):
     body = await run(authed, llm, "I like tea", step("s1", "MEMORY", "SAVE_MEMORY", content="User likes tea"), action=False)
-    assert body["execution"]["error_code"] == "authorization_failed" and await db.memories.count_documents({}) == 0
+    assert body["execution_status"] == "awaiting_confirmation" and await db.memories.count_documents({}) == 0  # only after a confirmation
 
 
 async def test_ordinary_conversation_is_never_stored_as_memory(authed, llm, db):

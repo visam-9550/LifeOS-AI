@@ -141,11 +141,11 @@ async def test_over_budget_is_flagged_and_overall_budget_sums_all_categories(aut
 
 
 async def test_duplicate_budget_is_rejected_but_can_be_updated(authed, llm):
-    payload = {"category": "food", "amount": "100", "currency": "INR"}
+    payload = {"category": "groceries", "amount": "100", "currency": "INR"}
     assert (await authed.post("/api/v1/finance/budgets", json=payload)).status_code == 201
     dup = await authed.post("/api/v1/finance/budgets", json=payload)
     assert dup.status_code == 422 and "already exists" in dup.json()["error"]["message"]
-    body = await run(authed, llm, "Raise my food budget", step("s1", "FINANCE", "UPDATE_BUDGET", category="food", amount="250"))
+    body = await run(authed, llm, "Raise my groceries budget", step("s1", "FINANCE", "UPDATE_BUDGET", category="groceries", amount="250"))
     assert "250.00" in body["response"]
     assert (await authed.get("/api/v1/finance/budgets")).json()["items"][0]["budget"]["limit"] == "250.00"
 

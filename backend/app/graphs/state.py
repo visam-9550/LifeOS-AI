@@ -8,6 +8,7 @@ from app.schemas.intent import IntentResult
 
 
 class AssistantState(TypedDict, total=False):
+    answer_directly: bool  # planning found no action for a question: answer it conversationally
     # inputs (set by AssistantService before the run)
     user_id: str
     conversation_id: str
@@ -31,5 +32,6 @@ class AssistantState(TypedDict, total=False):
     execution_summary: dict[str, Any]
     # output
     response: str
+    follow_up: dict[str, Any] | None  # questions still needed + suggested next steps (FollowUp as JSON)
     assistant_message_id: str
     assistant_created_at: datetime

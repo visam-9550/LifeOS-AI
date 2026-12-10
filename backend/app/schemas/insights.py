@@ -4,7 +4,17 @@ from pydantic import BaseModel, BeforeValidator, Field
 
 from app.schemas.planner import _lower
 
-InsightPeriodName = Annotated[Literal["month", "last_month"], BeforeValidator(_lower)]
+def _insight_period(value):
+    """'this month', 'current_month', 'monthly' -> month; 'last month', 'previous_month' -> last_month (other wording is left to be rejected)."""
+    if not isinstance(value, str):
+        return value
+    key = " ".join(value.strip().lower().replace("_", " ").replace("-", " ").split())
+    if "month" in key:
+        return "last_month" if key.startswith(("last", "previous", "past")) else "month"
+    return _lower(value)
+
+
+InsightPeriodName = Annotated[Literal["month", "last_month"], BeforeValidator(_insight_period)]
 
 
 class InsightsIn(BaseModel):

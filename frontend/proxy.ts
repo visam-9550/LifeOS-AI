@@ -27,5 +27,7 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/dashboard/:path*", "/assistant/:path*", "/finance/:path*", "/learning/:path*", "/email/:path*", "/settings/:path*", "/login", "/register", "/forgot-password"],
+  // Every signed-in section (keep in step with components/layout/nav-items.ts) plus the auth pages.
+  matcher: ["/dashboard/:path*", "/assistant/:path*", "/planner/:path*", "/calendar/:path*", "/finance/:path*", "/learning/:path*", "/email/:path*",
+            "/research/:path*", "/shopping/:path*", "/settings/:path*", "/login", "/register", "/forgot-password"],
 };

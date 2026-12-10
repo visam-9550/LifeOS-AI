@@ -16,7 +16,7 @@ export function ChatView() {
   const pathname = usePathname();
   const param = useSearchParams().get("c");
   const user = useAuthStore((s) => s.user);
-  const { conversationId, messages, sending, loadingHistory, historyError, hasMore, send, retry, open, loadOlder } = useChatStore();
+  const { conversationId, messages, sending, loadingHistory, historyError, hasMore, send, retry, open, loadOlder, setExecution } = useChatStore();
 
   // URL changed (sidebar click, back/forward): load that conversation, or clear on bare /assistant.
   useEffect(() => {
@@ -56,8 +56,8 @@ export function ChatView() {
             hasMore={hasMore}
             onLoadOlder={() => void loadOlder()}
             onRetry={(id) => void retry(id)}
-            showConfidence={user?.preferences.show_confidence}
-            defaultExpanded={user?.preferences.expand_analysis}
+            onSend={(t) => void send(t)}
+            onExecutionChange={setExecution}
           />
         )}
       </div>

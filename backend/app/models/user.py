@@ -13,6 +13,9 @@ class UserPreferences(BaseModel):
     show_confidence: bool = False  # confidence is a model signal; hidden unless the user opts in
     expand_analysis: bool = False
     timezone: str = "UTC"  # IANA name; used to interpret dates/times in reminders, tasks and reports
+    sync_reminders_to_calendar: bool = False  # mirror reminders into Google Calendar (phone alerts even when LifeOS is closed)
+    planner_day_start: str = "09:00"  # working hours "Plan my day" fills (local HH:MM)
+    planner_day_end: str = "18:00"
 
     @field_validator("timezone")
     @classmethod

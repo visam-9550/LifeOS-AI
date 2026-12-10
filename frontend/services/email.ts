@@ -76,9 +76,9 @@ export function actionItemToTask(id: string, body: { due_date?: string; priority
 export function actionItemToReminder(id: string, remindAt: string): Promise<Converted> {
   return apiJson<Converted>(`${E}/action-items/${enc(id)}/to-reminder`, { method: "POST", body: { remind_at: remindAt } });
 }
-/** Always rejects with a 409 ApiError: no calendar is connected. Show its message. */
-export function actionItemToEvent(id: string): Promise<unknown> {
-  return apiJson<unknown>(`${E}/action-items/${enc(id)}/to-event`, { method: "POST" });
+/** Adds the item to Google Calendar (all day on the email's deadline unless `start` is given). 409 when Calendar is not connected. */
+export function actionItemToEvent(id: string, body: { start?: string; duration_minutes?: number } = {}): Promise<Converted> {
+  return apiJson<Converted>(`${E}/action-items/${enc(id)}/to-event`, { method: "POST", body });
 }
 
 // ---------------------------------------------------------------- drafts (PART B owns the full draft types)

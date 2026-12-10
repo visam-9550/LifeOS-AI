@@ -92,6 +92,10 @@ class OAuthStateRepository:
         await self._col.insert_one({"state_hash": state_hash, "user_id": user_id, "verifier": verifier, "provider": provider, "access": access,
                                     "return_to": return_to, "expires_at": expires_at, "created_at": utcnow()})
 
+    async def peek(self, user_id: ObjectId, state_hash: str) -> dict[str, Any] | None:
+        """The state record without consuming it (only this user's): used to send a failed sign-in back to the page that started it."""
+        return await self._col.find_one({"state_hash": state_hash, "user_id": user_id})
+
     async def consume(self, user_id: ObjectId, state_hash: str) -> dict[str, Any] | None:
         """The state record if it exists, belongs to THIS user and has not expired; deleted either way so it cannot be replayed."""
         doc = await self._col.find_one({"state_hash": state_hash})

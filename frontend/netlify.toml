@@ -1,4 +1,5 @@
-# Netlify settings for the Next.js frontend (Netlify's base directory is `frontend`).
+# Netlify settings for the Next.js frontend, used when the site's base directory is `frontend`
+# (when it is empty, the repository-root netlify.toml sets base = "frontend" and has the same settings).
 # These override the build settings in the Netlify UI, so a dev command there can no longer hang the deploy.
 [build]
   # `next build` finishes; `next dev` (npm run dev) starts a server that never exits and the deploy times out.
@@ -12,3 +13,8 @@
   # BACKEND_URL is NOT set here on purpose: set it in Netlify (Site configuration > Environment variables) to the public
   # https URL of the FastAPI backend, e.g. https://api.your-domain.com. The browser calls /api/v1 on this site and Next.js
   # forwards it there; the value is read at build time, so redeploy after changing it.
+
+# Netlify's Next.js adapter: serves server-rendered routes, the `proxy` and the /api/v1 rewrite. Without it Netlify publishes .next as
+# static files, which has no index.html, so every page is a 404.
+[[plugins]]
+  package = "@netlify/plugin-nextjs"

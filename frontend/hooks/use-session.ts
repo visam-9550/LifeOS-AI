@@ -9,7 +9,31 @@ import * as authApi from "@/services/auth";
 import { useAuthStore } from "@/stores/auth-store";
 import { useChatStore } from "@/stores/chat-store";
 import { useConversationStore } from "@/stores/conversation-store";
-import type { UserUpdate } from "@/types";
+import type { User, UserUpdate } from "@/types";
+
+const TZ_ADOPTED_KEY = "lifeos.tz-adopted";
+
+/**
+ * Accounts created before the timezone was sent at sign-up are still on the "UTC" default, so every reminder, due date and plan would be read
+ * in UTC. Once per browser, such an account takes the browser's timezone (and says so); after that only Settings changes it.
+ */
+async function adoptBrowserTimeZone(u: User) {
+  const tz = authApi.browserTimeZone();
+  if (!tz || tz === "UTC" || u.preferences.timezone !== "UTC") return;
+  try {
+    if (localStorage.getItem(TZ_ADOPTED_KEY)) return;
+    localStorage.setItem(TZ_ADOPTED_KEY, tz);
+  } catch {
+    return; // no storage: don't risk changing it on every visit
+  }
+  try {
+    const updated = await authApi.updateMe({ preferences: { timezone: tz } });
+    useAuthStore.getState().setUser(updated);
+    toast.info(`Your time zone is now ${tz}. You can change it in Settings.`);
+  } catch {
+    /* keep UTC; Settings can change it */
+  }
+}
 
 /** Loads the signed-in user once (the backend is the source of truth) and syncs the saved theme. */
 export function useSessionBootstrap() {
@@ -24,6 +48,7 @@ export function useSessionBootstrap() {
         if (cancelled) return;
         setUser(u);
         setTheme(u.preferences.theme);
+        void adoptBrowserTimeZone(u);
       })
       .catch(() => !cancelled && clear()); // 401s already redirect to /login via the api client
     return () => {

@@ -147,8 +147,9 @@ export function changedFields(original: Transaction, v: TransactionFormValues): 
   if (v.amount !== original.amount) patch.amount = v.amount;
   if (v.currency.toUpperCase() !== original.currency) { patch.currency = v.currency.toUpperCase(); patch.amount = patch.amount ?? v.amount; }
   if ((v.category ?? "") !== original.category && v.category) patch.category = v.category;
-  if ((v.description ?? "") !== (original.description ?? "") && v.description) patch.description = v.description;
-  if ((v.notes ?? "") !== (original.notes ?? "") && v.notes) patch.notes = v.notes;
+  // an emptied field is sent as "" so the server clears it (leaving it out would keep the old text)
+  if ((v.description ?? "") !== (original.description ?? "")) patch.description = v.description ?? "";
+  if ((v.notes ?? "") !== (original.notes ?? "")) patch.notes = v.notes ?? "";
   if (v.date && v.date !== original.date) patch.date = v.date;
   const status = v.pending ? "pending" : "posted";
   if (status !== original.status) patch.status = status;

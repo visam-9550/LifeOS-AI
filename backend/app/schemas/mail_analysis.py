@@ -220,6 +220,13 @@ class ConvertReminderIn(BaseModel):
     remind_at: str = Field(min_length=8, max_length=40, description="ISO-8601 date-time in your timezone")
 
 
+class ConvertEventIn(BaseModel):
+    start: str | None = Field(default=None, max_length=40, description="ISO date (all-day) or date-time; default: the deadline found in the email")
+    end: str | None = Field(default=None, max_length=40)
+    duration_minutes: int | None = Field(default=None, ge=5, le=24 * 60)
+    calendar: str | None = Field(default=None, max_length=300)
+
+
 class ConvertedOut(BaseModel):
     item: ActionItemOut
     created: dict[str, Any]

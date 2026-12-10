@@ -17,6 +17,7 @@ import { deleteTransaction, listCategories, listTransactions } from "@/services/
 import type { Transaction, TransactionFilters } from "@/types/finance";
 
 const PAGE = 25;
+const MAX_ROWS = 200; // the API's page cap
 
 export function TransactionsTab() {
   const [type, setType] = useState<"all" | "expense" | "income">("all");
@@ -115,7 +116,8 @@ export function TransactionsTab() {
               Showing {data.items.length} of {data.total}.{" "}
               {data.totals.map((t) => `${t.currency}: income ${formatMoney(t.income, t.currency)}, expenses ${formatMoney(t.expense, t.currency)}`).join(" · ")}
             </p>
-            {data.items.length < data.total && <Button variant="outline" size="sm" disabled={list.loading} onClick={() => setLimit(limit + PAGE)}>Show more</Button>}
+            {data.items.length < data.total && limit < MAX_ROWS && <Button variant="outline" size="sm" disabled={list.loading} onClick={() => setLimit(Math.min(MAX_ROWS, limit + PAGE))}>Show more</Button>}
+            {data.items.length < data.total && limit >= MAX_ROWS && <span className="text-xs text-muted-foreground">Showing the first {MAX_ROWS}. Narrow the filters to see others.</span>}
           </div>
           {data.truncated && <Notes notes={["There are more matching transactions than could be read, so these totals are incomplete."]} />}
           <Notes notes={["Totals count posted transactions only; pending ones are listed but never added up."]} />

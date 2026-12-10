@@ -30,6 +30,10 @@ class Database:
         # Module 2 domain data (all user-scoped)
         self.tasks = db["tasks"]
         self.reminders = db["reminders"]
+        self.notifications = db["notifications"]
+        self.research_reports = db["research_reports"]
+        self.day_plans = db["day_plans"]
+        self.shopping_items = db["shopping_items"]
         self.financial_transactions = db["financial_transactions"]
         self.budgets = db["budgets"]
         self.savings_goals = db["savings_goals"]
@@ -110,6 +114,15 @@ class Database:
         await self.reminders.create_index([(u, asc), ("status", asc), ("next_run_at", asc)], name="user_status_next")
         # Cross-user scan used by the Phase 6 scheduler to find due reminders.
         await self.reminders.create_index([("status", asc), ("next_run_at", asc)], name="due_scan")
+        await self.tasks.create_index([("status", asc), ("due_notified_at", asc), ("due_at", asc)], name="task_due_scan")
+        await self.notifications.create_index([(u, asc), ("created_at", desc)], name="user_created")
+        await self.notifications.create_index([(u, asc), ("dedupe_key", asc)], unique=True, name="uniq_alert")
+        await self.notifications.create_index("expires_at", expireAfterSeconds=0, name="ttl_notification")
+        await self.shopping_items.create_index([(u, asc), ("status", asc), ("created_at", asc)], name="user_status_created")
+        await self.day_plans.create_index([(u, asc), ("date", asc)], unique=True, name="uniq_user_date")
+        await self.research_reports.create_index([(u, asc), ("created_at", desc)], name="user_created")
+        await self.research_reports.create_index([(u, asc), ("idempotency_key", asc)], unique=True, name="uniq_run",
+                                                 partialFilterExpression={"idempotency_key": {"$type": "string"}})
         await self.financial_transactions.create_index([(u, asc), ("deleted_at", asc), ("occurred_on", desc)],
                                                        name="user_deleted_date")
         await self.financial_transactions.create_index([(u, asc), ("category", asc), ("occurred_on", desc)],

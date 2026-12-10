@@ -5,9 +5,10 @@ from typing import Any
 from bson import ObjectId
 from langgraph.config import get_stream_writer
 
-from app.core.errors import ExecutionError
+from app.core.errors import ExecutionError, UnsupportedActionError
 from app.graphs.state import AssistantState
 from app.services.execution_service import ExecutionService
+from app.services.follow_ups import from_execution
 from app.services.planning_service import PlanningService
 
 
@@ -32,6 +33,12 @@ class ExecutionNodes:
             plan = await self._planning.build_plan(
                 intent=state["intent"], message=state["user_message"], history=state["history"],
                 summary=state.get("summary"), user_context=state["user_context"], request_id=state["user_message_id"])
+        except UnsupportedActionError as exc:
+            # No approved action fits a QUESTION ("I spend too much on food, how can I save?"): answer it in conversation instead of
+            # replying "I can't do that". A request to DO something that no action covers is still reported honestly.
+            if not state["intent"].requires_action:
+                return {"answer_directly": True}
+            return await self._planning_failed(state, exc)
         except ExecutionError as exc:
             return await self._planning_failed(state, exc)
         return {"plan": plan}
@@ -77,9 +84,12 @@ class ExecutionNodes:
         record = await self._executions.get(user_id, ObjectId(state["execution_id"]))
         view = await self._executions.view(record)
         text = self._executions.render_message(record, view.confirmation_expires_at)
+        follow, asking = from_execution(record)
+        if asking:  # waiting for details: the reply asks clear numbered questions instead of naming raw fields
+            text = asking
         summary = view.model_dump(mode="json")
         writer = get_stream_writer()
         writer({"type": "execution", "data": summary})
         writer({"type": "token", "text": text})
         return {"response": text, "execution_status": self._executions.chat_status(record), "handoff": [],
-                "execution_summary": summary, "execution_state": record.status}
+                "execution_summary": summary, "execution_state": record.status, "follow_up": follow.model_dump(mode="json") if follow else None}

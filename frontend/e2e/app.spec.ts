@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { LEARNING_INTENT, mockApi, newState, setSessionCookies } from "./mock-api";
+import { LEARNING_INTENT, REPORT, mockApi, newState, setSessionCookies } from "./mock-api";
 
 const STRONG = "Str0ng!Passw0rd";
 
@@ -65,7 +65,7 @@ test.describe("authentication", () => {
 });
 
 test.describe("assistant", () => {
-  test("sends a message and shows the response with AI Analysis and 'Why this intent?'", async ({ page }) => {
+  test("sends a message and shows the reply with the questions still needed and next steps (no AI analysis)", async ({ page }) => {
     const state = newState({ loggedIn: true });
     await setSessionCookies(page.context());
     await mockApi(page, state);
@@ -82,14 +82,15 @@ test.describe("assistant", () => {
     expect(state.chatCalls[0]).toMatchObject({ content: "I want to learn Python for two hours tomorrow." });
     expect(String(state.chatCalls[0].client_request_id)).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
 
-    await page.getByRole("button", { name: /AI Analysis/ }).click();
-    await expect(page.getByRole("list", { name: "Detected intents" })).toContainText("LEARNING");
-    await expect(page.getByRole("list", { name: "Detected intents" })).toContainText("PLANNER");
-    await expect(page.getByRole("list", { name: "Selected agents" })).toContainText("Learning Agent");
-    await expect(page.getByText("Agent handoff prepared")).toBeVisible();
-    await page.getByRole("button", { name: /Why this intent\?/ }).click();
-    await expect(page.getByText(LEARNING_INTENT.intent_reason)).toBeVisible();
-    await expect(page.getByText("Model estimate")).toHaveCount(0); // confidence hidden by default
+    await expect(page.getByRole("button", { name: /AI Analysis/ })).toHaveCount(0);
+    await expect(page.getByText(LEARNING_INTENT.intent_reason)).toHaveCount(0); // internal reasoning is not shown
+    const form = page.getByRole("form", { name: "Details needed" });
+    await expect(form).toContainText("What time tomorrow suits you?");
+    await form.getByRole("button", { name: "Evening" }).click();
+    await form.getByRole("button", { name: "Send answer" }).click();
+    await expect.poll(() => state.chatCalls.length).toBe(2);
+    expect(state.chatCalls[1]).toMatchObject({ content: "Evening" });
+    await expect(page.getByRole("button", { name: /Make it a weekly plan/ })).toBeVisible();
   });
 
   test("retries a failed request with the same client_request_id", async ({ page }) => {
@@ -144,8 +145,8 @@ test.describe("assistant", () => {
     await page.getByRole("link", { name: /Monthly food spending/ }).click();
     await expect(page).toHaveURL(/\/assistant\?c=c-old$/);
     await expect(page.getByText("How much did I spend on food this month?")).toBeVisible();
-    await page.getByRole("button", { name: /AI Analysis/ }).click();
-    await expect(page.getByRole("list", { name: "Selected agents" })).toContainText("Finance Agent");
+    await expect(page.getByText("I’ve prepared this for the Finance Agent.")).toBeVisible();
+    await expect(page.getByRole("button", { name: /AI Analysis/ })).toHaveCount(0);
   });
 
   test("logout returns to the login page", async ({ page }) => {
@@ -157,5 +158,49 @@ test.describe("assistant", () => {
     await page.getByRole("menuitem", { name: "Log out" }).click();
     await expect(page).toHaveURL(/\/login$/);
     expect(state.loggedIn).toBe(false);
+  });
+});
+
+test.describe("research", () => {
+  test("runs a question and shows a report whose citations jump to their sources", async ({ page }) => {
+    const state = newState({ loggedIn: true });
+    await setSessionCookies(page.context());
+    await mockApi(page, state);
+    await page.goto("/research");
+
+    await expect(page.getByRole("link", { name: "Research" })).toBeVisible();
+    await page.getByLabel("Question").fill("What are the latest developments in solid-state batteries?");
+    await page.getByRole("button", { name: "Research", exact: true }).click();
+
+    await expect(page).toHaveURL(new RegExp(`/research/${REPORT.id}$`));
+    await expect(page.getByRole("heading", { name: REPORT.title })).toBeVisible();
+    await page.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/research-light.png` : "test-results/research-light.png", fullPage: true });
+    await page.getByRole("link", { name: /^Source 3:/ }).first().click();
+    await expect(page).toHaveURL(/#source-3$/);
+    if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/research-sources.png` });
+    const sources = page.getByRole("region", { name: /Sources/ });
+    await expect(sources.getByRole("link", { name: /Squeezing solid-state batteries/ })).toHaveAttribute("target", "_blank");
+    await expect(page.getByRole("complementary", { name: "Saved research" })).toContainText(REPORT.title);
+  });
+});
+
+test.describe("planner", () => {
+  test("plans the day around meetings and shows tasks grouped by when they're due", async ({ page }) => {
+    const state = newState({ loggedIn: true });
+    await setSessionCookies(page.context());
+    await mockApi(page, state);
+    await page.goto("/planner");
+
+    await expect(page.getByRole("link", { name: "Planner" })).toBeVisible();
+    await page.getByRole("button", { name: "Plan my day" }).click();
+    const timeline = page.getByRole("list", { name: /Plan for/ });
+    await expect(timeline).toContainText("Design review");
+    await expect(timeline).toContainText("Send the invoice to Acme");
+    if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/planner-today.png` });
+
+    await page.getByRole("tab", { name: "Tasks" }).click();
+    await expect(page.getByRole("heading", { name: /Overdue/ })).toBeVisible();
+    await expect(page.getByText("Planned 12:05-13:35")).toBeVisible();
+    if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/planner-tasks.png` });
   });
 });

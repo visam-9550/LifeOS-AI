@@ -4,7 +4,7 @@ import re
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, field_validator, model_validator
+from pydantic import AliasChoices, AfterValidator, BaseModel, BeforeValidator, Field, field_validator, model_validator
 
 from app.models.finance import Budget, SavingsGoal, Transaction
 from app.schemas.planner import Ref, WhenStr, _lower
@@ -23,11 +23,16 @@ _CADENCE = {"day": "daily", "today": "daily", "this day": "daily", "week": "week
 
 
 def _cadence(value):
-    """Budget and report periods: 'this month', 'Monthly', 'month' -> 'monthly'."""
+    """Budget and report periods: 'this month', 'Monthly', 'month', 'current_month', 'month to date' -> 'monthly'."""
     if not isinstance(value, str):
         return value
-    key = " ".join(value.strip().lower().replace("_", " ").split())
-    return _CADENCE.get(key, key)
+    key = " ".join(value.strip().lower().replace("_", " ").replace("-", " ").split())
+    if key in _CADENCE:
+        return _CADENCE[key]
+    for word, cadence in (("month", "monthly"), ("week", "weekly"), ("daily", "daily"), ("today", "daily")):
+        if word in key and not key.startswith("last") and not key.startswith("previous"):
+            return cadence
+    return key
 
 
 Period = Annotated[Literal["weekly", "monthly"], BeforeValidator(_cadence)]
@@ -76,7 +81,7 @@ class TransactionPatch(BaseModel):
 
 
 class TransactionUpdateIn(TransactionPatch):
-    transaction: Ref
+    transaction: Ref = Field(description="REQUIRED. Words that identify the transaction to change (e.g. 'lunch', 'Netflix'), or its id")
 
 
 class TransactionRefIn(BaseModel):
@@ -92,7 +97,7 @@ class TransactionListIn(BaseModel):
     max_amount: MoneyBound | None = None
     q: str | None = Field(default=None, max_length=100, description="Words to find in the description or notes")
     status: TxStatus | None = None
-    limit: int = Field(default=20, ge=1, le=50)
+    limit: int = Field(default=20, ge=1, le=200)
 
     @model_validator(mode="after")
     def _ordered_bounds(self):
@@ -198,10 +203,21 @@ class BudgetPatch(BaseModel):
         return self
 
 
-class BudgetUpdateIn(BudgetPatch):
-    category: Category
-    currency: UpperCurrency | None = None
-    period: Period = "monthly"
+class BudgetUpdateIn(BaseModel):
+    """Chat input: which budget (category first, so the planner fills it), then what changes."""
+    category: Category = Field(validation_alias=AliasChoices("category", "budget"),
+                               description="REQUIRED. The category of the budget to change, as the user named it (e.g. groceries)")
+    amount: Money | None = Field(default=None, description="The new limit, as a plain number (e.g. 15000)")
+    period: Period = Field(default="monthly", description="weekly or monthly; leave out for monthly")
+    currency: UpperCurrency | None = Field(default=None, description="Only if the user named one")
+    alert_thresholds: Thresholds | None = Field(default=None, description="New warning levels in percent, only if the user asked")
+    active: bool | None = Field(default=None, description="false to switch the budget off, true to switch it back on")
+
+    @model_validator(mode="after")
+    def _something_changes(self):
+        if self.amount is None and self.alert_thresholds is None and self.active is None:
+            raise ValueError("nothing to update")
+        return self
 
 
 class BudgetStatusIn(BaseModel):

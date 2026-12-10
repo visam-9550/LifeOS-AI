@@ -12,10 +12,10 @@ from bson import ObjectId
 from pymongo.errors import ConnectionFailure, DuplicateKeyError
 
 # collection name -> unique key tuples (partial: skipped when a field is absent/None)
-UNIQUE = {"email_connections": [("user_id", "provider", "email")], "email_credentials": [("user_id", "connection_id")], "email_oauth_states": [("state_hash",)], "email_thread_summaries": [("user_id", "connection_id", "thread_id", "version")], "email_action_items": [("user_id", "dedupe_key")], "email_preferences": [("user_id", "connection_id")], "email_priority_results": [("user_id", "connection_id", "message_id")], "learning_roadmaps": [("user_id", "goal_id", "version")], "learning_lessons": [("user_id", "roadmap_id", "lesson_id")], "career_profiles": [("user_id",)], "learning_documents": [("user_id", "sha256")], "learning_profiles": [("user_id",)], "financial_insights": [("user_id", "key")], "statement_import_jobs": [("user_id", "statement_id")], "financial_categories": [("user_id", "slug")], "category_rules": [("user_id", "pattern_key")], "budgets": [("user_id", "category", "currency", "period")], "financial_transactions": [("user_id", "import_key")], "users": [("email",)], "sessions": [("token_hash",)], "messages": [("conversation_id", "client_request_id")],
+UNIQUE = {"notifications": [("user_id", "dedupe_key")], "email_connections": [("user_id", "provider", "email")], "email_credentials": [("user_id", "connection_id")], "email_oauth_states": [("state_hash",)], "email_thread_summaries": [("user_id", "connection_id", "thread_id", "version")], "email_action_items": [("user_id", "dedupe_key")], "email_preferences": [("user_id", "connection_id")], "email_priority_results": [("user_id", "connection_id", "message_id")], "learning_roadmaps": [("user_id", "goal_id", "version")], "learning_lessons": [("user_id", "roadmap_id", "lesson_id")], "career_profiles": [("user_id",)], "learning_documents": [("user_id", "sha256")], "learning_profiles": [("user_id",)], "financial_insights": [("user_id", "key")], "statement_import_jobs": [("user_id", "statement_id")], "financial_categories": [("user_id", "slug")], "category_rules": [("user_id", "pattern_key")], "budgets": [("user_id", "category", "currency", "period")], "financial_transactions": [("user_id", "import_key")], "users": [("email",)], "sessions": [("token_hash",)], "messages": [("conversation_id", "client_request_id")],
           "execution_plans": [("user_id", "user_message_id")], "executions": [("user_id", "user_message_id")],
           "tool_execution_logs": [("user_id", "execution_id", "step_id")],
-          "pending_confirmations": [("user_id", "execution_id")]}
+          "pending_confirmations": [("user_id", "execution_id")], "research_reports": [("user_id", "idempotency_key")], "day_plans": [("user_id", "date")]}
 
 
 def _get(doc: dict, path: str) -> Any:
@@ -45,7 +45,7 @@ def _match_value(value: Any, cond: Any) -> bool:
 
 
 def _matches(doc: dict, flt: dict) -> bool:
-    return all(_match_value(_get(doc, k), v) for k, v in flt.items())
+    return all(any(_matches(doc, f) for f in v) if k == "$or" else _match_value(_get(doc, k), v) for k, v in flt.items())
 
 
 class _Result:
@@ -154,10 +154,10 @@ class FakeDatabase:
     def __init__(self):
         self.fail = False  # flip to simulate a MongoDB outage
         for name in ("users", "conversations", "messages", "sessions", "execution_failures", "execution_plans",
-                     "executions", "tool_execution_logs", "pending_confirmations", "tasks", "reminders",
+                     "executions", "tool_execution_logs", "pending_confirmations", "tasks", "reminders", "notifications",
                      "financial_transactions", "budgets", "savings_goals", "financial_categories", "category_rules",
                      "financial_statements", "statement_import_jobs", "financial_insights", "learning_goals", "learning_progress",
-                     "learning_profiles", "email_connections", "email_credentials", "email_oauth_states", "email_drafts", "email_thread_summaries", "email_action_items", "email_execution_logs", "email_preferences", "email_priority_results", "email_priority_feedback", "skill_assessments", "skill_assessment_results", "learning_roadmaps", "learning_lessons", "learning_projects", "coding_submissions", "interview_sessions", "career_profiles", "learning_documents", "learning_chunks", "tutor_sessions", "memories"):
+                     "learning_profiles", "email_connections", "email_credentials", "email_oauth_states", "email_drafts", "email_thread_summaries", "email_action_items", "email_execution_logs", "email_preferences", "email_priority_results", "email_priority_feedback", "skill_assessments", "skill_assessment_results", "learning_roadmaps", "learning_lessons", "learning_projects", "coding_submissions", "interview_sessions", "career_profiles", "learning_documents", "learning_chunks", "tutor_sessions", "memories", "research_reports", "day_plans", "shopping_items"):
             setattr(self, name, FakeCollection(name, self))
 
     async def ping(self):

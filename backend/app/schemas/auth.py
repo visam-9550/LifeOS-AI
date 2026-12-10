@@ -28,6 +28,19 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(max_length=128)
     confirm_password: str = Field(max_length=128)
+    timezone: str | None = Field(default=None, max_length=64, description="The browser's IANA timezone; ignored when unknown")
+
+    @field_validator("timezone")
+    @classmethod
+    def _tz(cls, value: str | None) -> str | None:
+        from zoneinfo import ZoneInfo
+        if not value:
+            return None
+        try:
+            ZoneInfo(value)
+        except Exception:  # noqa: BLE001  an unknown zone falls back to UTC instead of failing sign-up
+            return None
+        return value
 
     @field_validator("full_name")
     @classmethod

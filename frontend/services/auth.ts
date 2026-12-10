@@ -6,8 +6,17 @@ export async function login(values: LoginValues): Promise<User> {
   return (await apiJson<{ user: User }>("/auth/login", { method: "POST", body: values })).user;
 }
 
+/** The browser's IANA timezone ("Asia/Kolkata"), or undefined when it can't be read. */
+export function browserTimeZone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function register(values: RegisterValues): Promise<User> {
-  return (await apiJson<{ user: User }>("/auth/register", { method: "POST", body: values })).user;
+  return (await apiJson<{ user: User }>("/auth/register", { method: "POST", body: { ...values, timezone: browserTimeZone() } })).user;
 }
 
 export function logout(): Promise<void> {

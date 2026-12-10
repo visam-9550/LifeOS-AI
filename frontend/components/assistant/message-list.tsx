@@ -4,21 +4,22 @@ import { useEffect, useRef } from "react";
 import { AssistantMessage } from "@/components/assistant/assistant-message";
 import { UserMessage } from "@/components/assistant/user-message";
 import { Button } from "@/components/ui/button";
-import type { UiMessage } from "@/types";
+import type { Execution, UiMessage } from "@/types";
 
 interface Props {
   messages: UiMessage[];
-  showConfidence?: boolean;
-  defaultExpanded?: boolean;
   sending?: boolean;
+  onSend?: (text: string) => void;
+  onExecutionChange?: (messageId: string, execution: Execution) => void;
   hasMore?: boolean;
   onLoadOlder?: () => void;
   onRetry: (messageId: string) => void;
 }
 
-export function MessageList({ messages, showConfidence, defaultExpanded, sending, hasMore, onLoadOlder, onRetry }: Props) {
+export function MessageList({ messages, sending, hasMore, onLoadOlder, onRetry, onSend, onExecutionChange }: Props) {
   const endRef = useRef<HTMLDivElement>(null);
   const last = messages[messages.length - 1];
+  const latestAssistant = last?.role === "assistant" ? last.id : null; // only the newest reply's questions and suggestions are clickable
 
   // Keep the newest content in view while messages arrive / stream in.
   useEffect(() => {
@@ -36,7 +37,8 @@ export function MessageList({ messages, showConfidence, defaultExpanded, sending
         m.role === "user" ? (
           <UserMessage key={m.id} message={m} onRetry={onRetry} retryDisabled={sending} />
         ) : (
-          <AssistantMessage key={m.id} message={m} showConfidence={showConfidence} defaultExpanded={defaultExpanded} />
+          <AssistantMessage key={m.id} message={m} latest={m.id === latestAssistant} sending={sending}
+                            onSend={onSend} onExecutionChange={onExecutionChange} />
         ),
       )}
       <div ref={endRef} />

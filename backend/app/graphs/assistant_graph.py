@@ -89,7 +89,7 @@ def _add_execution_pipeline(graph: StateGraph, execution: ExecutionNodes, is_exe
                                 {"general_path": "general_path", "agent_handoff": "agent_handoff",
                                  "build_plan": "build_plan"})
     graph.add_conditional_edges("build_plan", after_build_plan,
-                                {"validate_plan": "validate_plan",
+                                {"validate_plan": "validate_plan", "general_path": "general_path",
                                  "compose_execution_response": "compose_execution_response"})
     resume_targets = {"authorize_plan": "authorize_plan", "request_confirmation": "request_confirmation",
                       "execute_plan": "execute_plan", "compose_execution_response": "compose_execution_response"}

@@ -169,7 +169,7 @@ def test_too_many_steps_and_empty_plans_are_rejected(db):
 def test_missing_and_invalid_inputs_have_distinct_typed_errors(env):
     with pytest.raises(MissingRequiredEntityError) as missing:
         env.plan(step("s1", "FINANCE", "CREATE_BUDGET", category="food"))
-    assert missing.value.details == [{"field": "amount", "message": "required"}]
+    assert missing.value.details == [{"field": "amount", "message": "required", "action": "CREATE_BUDGET"}]
     with pytest.raises(ToolValidationError) as bad:
         env.plan(step("s1", "FINANCE", "CREATE_BUDGET", category="food", amount="-5"))
     assert bad.value.details[0]["field"] == "amount" and "-5" not in str(bad.value.details)  # values are not echoed
@@ -227,8 +227,10 @@ async def test_permission_decisions_by_category(env):
     assert (await env.permissions.authorize_plan(USER, read)).requires_confirmation is False
     write = env.plan(step("s1", "PLANNER", "CREATE_TASK", title="x"), explicit=True)
     assert (await env.permissions.authorize_plan(USER, write)).requires_confirmation is False
-    with pytest.raises(AuthorizationFailedError):  # writes need an explicit request
-        await env.permissions.authorize_plan(USER, env.plan(step("s1", "PLANNER", "CREATE_TASK", title="x"), explicit=False))
+    implicit = env.plan(step("s1", "PLANNER", "CREATE_TASK", title="x"), explicit=False)  # not explicitly asked: one-click confirmation first
+    assert implicit.requires_confirmation and (await env.permissions.authorize_plan(USER, implicit)).requires_confirmation is True
+    with pytest.raises(AuthorizationFailedError):  # a plan that skips that confirmation is still refused
+        await env.permissions.authorize_plan(USER, implicit.model_copy(update={"requires_confirmation": False}))
     consequential = env.plan(step("s1", "PLANNER", "DELETE_TASK", task_id="t"))
     assert (await env.permissions.authorize_plan(USER, consequential)).requires_confirmation is True
 

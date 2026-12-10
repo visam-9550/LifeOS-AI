@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, ArrowRight, ArrowUpRight, Flame, GraduationCap, Inbox, ListChecks, Mail, MessageSquare, Reply, Sparkles, Wallet } from "lucide-react";
+import { AlertTriangle, ArrowRight, ArrowUpRight, CalendarDays, Flame, GraduationCap, Inbox, ListChecks, Mail, MessageSquare, Reply, Sparkles, Wallet } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -11,6 +11,8 @@ import { relativeTime } from "@/lib/format";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { getHealth } from "@/services/assistant";
+import { addDays, clockLabel, isAllDayRow, minutesOf, todayIn } from "@/lib/calendar-dates";
+import { getCalendarStatus, listEvents } from "@/services/calendar";
 import { getMailCounts } from "@/services/email";
 import { getSummary } from "@/services/finance";
 import { getOverview } from "@/services/learning";
@@ -114,6 +116,35 @@ function EmailCard() {
   );
 }
 
+function CalendarCard() {
+  const c = useAsync(async (signal) => {
+    const status = await getCalendarStatus(signal);
+    if (!status.connected) return { connected: false as const, items: [] };
+    const today = todayIn(status.time_zone);
+    const list = await listEvents(today, addDays(today, 1), {}, signal);
+    return { connected: true as const, items: list.items };
+  }, []);
+  const items = c.data?.items ?? [];
+  return (
+    <ModuleCard title="Today’s schedule" href="/calendar?view=day" icon={CalendarDays}>
+      {c.loading && !c.data ? <CardLoading /> : c.error || !c.data ? <CardMessage>Your calendar couldn’t be loaded right now.</CardMessage>
+        : !c.data.connected ? <CardMessage href="/calendar" action="Connect Google Calendar">Connect Google Calendar to see today’s meetings here.</CardMessage>
+        : items.length === 0 ? <CardMessage>Nothing scheduled for today.</CardMessage> : (
+          <ul className="space-y-2" aria-label="Today’s events">
+            {items.slice(0, 5).map((ev) => (
+              <li key={ev.calendar_id + ev.id} className="flex items-center gap-3 text-sm">
+                <span className="h-8 w-1 shrink-0 rounded-full" style={{ background: ev.color }} aria-hidden />
+                <span className="w-16 shrink-0 text-xs tabular-nums text-muted-foreground">{isAllDayRow(ev) ? "All day" : clockLabel(minutesOf(ev.start))}</span>
+                <span className="min-w-0 truncate font-medium">{ev.title}</span>
+              </li>
+            ))}
+            {items.length > 5 && <li className="pl-4 text-xs text-muted-foreground">+{items.length - 5} more</li>}
+          </ul>
+        )}
+    </ModuleCard>
+  );
+}
+
 function LearningCard() {
   const o = useAsync((signal) => getOverview(signal), []);
   const active = (o.data?.roadmaps ?? []).filter((r) => r.status !== "archived").slice(0, 3);
@@ -189,7 +220,8 @@ export function DashboardOverview() {
         </div>
       </section>
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-4 md:grid-cols-2">
+        <CalendarCard />
         <FinanceCard />
         <EmailCard />
         <LearningCard />

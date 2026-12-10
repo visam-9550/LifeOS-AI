@@ -154,8 +154,12 @@ class GmailProvider(EmailProvider):
         self._tokens = tokens
 
     # ------------------------------------------------------------------ OAuth
-    def authorization_url(self, *, state: str, code_challenge: str, redirect_uri: str, access: Literal["read", "read_write"], login_hint: str | None = None) -> str:
-        params = {"client_id": self._s.google_oauth_client_id, "redirect_uri": redirect_uri, "response_type": "code", "scope": " ".join(SCOPES[access]),
+    def authorization_url(self, *, state: str, code_challenge: str, redirect_uri: str, access: Literal["read", "read_write"], login_hint: str | None = None,
+                          extra_scopes: tuple[str, ...] = ()) -> str:
+        """`extra_scopes`: other Google permissions on the same connection (Google Calendar). Previously granted scopes are NOT included automatically,
+        so a connection only ever holds what this request asked for."""
+        scopes = list(dict.fromkeys([*SCOPES[access], *extra_scopes]))
+        params = {"client_id": self._s.google_oauth_client_id, "redirect_uri": redirect_uri, "response_type": "code", "scope": " ".join(scopes),
                   "state": state, "code_challenge": code_challenge, "code_challenge_method": "S256", "access_type": "offline", "prompt": "consent",
                   "include_granted_scopes": "false"}
         if login_hint:

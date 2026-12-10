@@ -83,8 +83,8 @@ export function getAlignment(role: string, signal?: AbortSignal): Promise<Alignm
 export function getCareerRoadmap(role: string, signal?: AbortSignal): Promise<CareerRoadmap> {
   return apiJson<CareerRoadmap>(`${L}/career/roadmap`, { query: { role }, signal });
 }
-export function createCareerGoals(role: string, skills: string[]): Promise<CreatedGoal[]> {
-  return apiJson<CreatedGoal[]>(`${L}/career/roadmap/goals`, { method: "POST", body: { role, skills } });
+export async function createCareerGoals(role: string, skills: string[]): Promise<CreatedGoal[]> {
+  return (await apiJson<{ created: CreatedGoal[] }>(`${L}/career/roadmap/goals`, { method: "POST", body: { role, skills } })).created;
 }
 export function reviewResume(text: string, role: string): Promise<ResumeReview> {
   return apiJson<ResumeReview>(`${L}/career/resume-review`, { method: "POST", body: { text, role } });

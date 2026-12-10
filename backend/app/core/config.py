@@ -22,6 +22,12 @@ class Settings(BaseSettings):
     google_api_key: SecretStr | None = None
     gemini_model: str = "gemini-2.5-flash"
     llm_timeout_seconds: float = 45.0
+    # After a conversational reply, a short extra model call suggests follow-up questions / next steps (off = no suggestions for chat replies).
+    assistant_follow_ups: bool = True
+    # Reminder delivery: a background loop turns due reminders (and timed tasks) into in-app notifications.
+    reminder_delivery_enabled: bool = True
+    reminder_poll_seconds: float = 30.0
+    assistant_follow_up_timeout_seconds: float = 12.0
     llm_temperature: float = 0.3
 
     # --- HTTP / cookies ---
@@ -57,6 +63,17 @@ class Settings(BaseSettings):
     tool_max_retries: int = Field(default=2, ge=0, le=5)
     tool_retry_backoff_seconds: float = Field(default=0.5, ge=0)
     rate_limit_execution_per_minute: int = 30
+
+    # --- Research agent (live web search) ---
+    # auto: Tavily when TAVILY_API_KEY is set, otherwise OpenAI's web search tool when the OpenAI key is set, otherwise research is unavailable.
+    research_search_provider: Literal["auto", "openai", "tavily", "none"] = "auto"
+    research_search_model: str = "gpt-4o-mini"  # model that runs OpenAI web searches
+    tavily_api_key: SecretStr | None = None
+    research_search_timeout_seconds: float = Field(default=45.0, gt=0)  # one search call
+    research_tool_timeout_seconds: float = Field(default=180.0, gt=0)  # a whole research run (plan + searches + report)
+    research_max_sources: int = Field(default=12, ge=3, le=30)
+    research_fetch_max_bytes: int = Field(default=2_000_000, ge=10_000)
+    rate_limit_research_per_minute: int = 6
 
     # --- Module 5: email ---
     google_oauth_client_id: str | None = None

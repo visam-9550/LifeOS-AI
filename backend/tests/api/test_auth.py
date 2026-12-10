@@ -144,5 +144,6 @@ async def test_profile_and_preferences_update(client):
     assert r.status_code == 200
     body = r.json()
     assert body["full_name"] == "Alice B" and body["preferences"] == {"theme": "dark", "show_confidence": True, "expand_analysis": False,
-                                                                           "timezone": "UTC"}
+                                                                           "timezone": "UTC", "sync_reminders_to_calendar": False,
+                                                                           "planner_day_start": "09:00", "planner_day_end": "18:00"}
     assert (await client.patch("/api/v1/users/me", json={"preferences": {"theme": "neon"}})).status_code == 422

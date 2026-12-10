@@ -56,7 +56,8 @@ async def test_scenario_9_is_replayed_safely(authed, llm, db):
 
 
 async def test_a_mixed_request_executes_the_available_part_and_names_the_rest(authed, llm, db):
-    plan_for(llm, [Intent.SHOPPING, F], step("a", "FINANCE", "CREATE_EXPENSE", amount="2500", currency="INR", category="shopping"))
-    body = (await chat(authed, "Buy me the cheapest kettle and record Rs 2500 shopping expense.")).json()
+    # Research has no tools without a web search key (as in tests), so only the finance part runs and the reply names the rest
+    plan_for(llm, [Intent.RESEARCH, F], step("a", "FINANCE", "CREATE_EXPENSE", amount="2500", currency="INR", category="shopping"))
+    body = (await chat(authed, "Research the best kettles and record Rs 2500 shopping expense.")).json()
     assert body["execution"]["status"] == "COMPLETED" and await db.financial_transactions.count_documents({}) == 1
-    assert "Not available yet, so not done: Shopping Agent." in body["response"]
+    assert "Not available yet, so not done: Research Agent." in body["response"]

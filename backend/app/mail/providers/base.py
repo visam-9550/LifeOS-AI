@@ -152,7 +152,8 @@ class EmailProvider(ABC):
 
     # ---- OAuth lifecycle (connect / disconnect)
     @abstractmethod
-    def authorization_url(self, *, state: str, code_challenge: str, redirect_uri: str, access: Literal["read", "read_write"], login_hint: str | None = None) -> str: ...
+    def authorization_url(self, *, state: str, code_challenge: str, redirect_uri: str, access: Literal["read", "read_write"], login_hint: str | None = None,
+                          extra_scopes: tuple[str, ...] = ()) -> str: ...
 
     @abstractmethod
     async def exchange_code(self, *, code: str, code_verifier: str, redirect_uri: str) -> tuple[OAuthTokens, AccountIdentity]: ...

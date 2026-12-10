@@ -16,6 +16,7 @@ from app.repositories.confirmation_repository import ConfirmationRepository
 from app.repositories.user_repository import UserRepository
 from app.schemas.execution import ExecutionPlan, ExecutionState, ExecutionStep, PermissionCategory
 from app.tools.providers import ProviderStatus
+from app.services.planning_service import implicit_confirmable
 from app.tools.registry import ToolRegistry
 
 
@@ -39,9 +40,10 @@ class PermissionService:
         for step in plan.steps:
             self._agents.require(step.agent)
             spec = self._tools.get_action(step.agent, step.action)
-            if spec.category is not PermissionCategory.READ and not plan.explicit_request:
+            implicit = spec.category is not PermissionCategory.READ and not plan.explicit_request
+            if implicit and not (plan.requires_confirmation and implicit_confirmable(plan.steps)):
                 raise AuthorizationFailedError("I only make changes when you explicitly ask me to.")
-            if step.requires_confirmation:
+            if step.requires_confirmation or implicit:
                 requires = True
                 # Don't ask the user to approve something that cannot run.
                 if spec.requires_provider and not await self._providers.is_connected(user_id, spec.requires_provider):
@@ -62,7 +64,7 @@ class PermissionService:
         spec = self._tools.get_action(step.agent, step.action)
         if spec.name != step.tool_name or step.step_id not in {s.step_id for s in plan.steps}:
             raise ToolNotFoundError()
-        if spec.category is not PermissionCategory.READ and not plan.explicit_request:
+        if spec.category is not PermissionCategory.READ and not plan.explicit_request and not (plan.requires_confirmation and implicit_confirmable(plan.steps)):
             raise AuthorizationFailedError("I only make changes when you explicitly ask me to.")
         if plan.requires_confirmation:
             confirmation = await self._confirmations.get(record.user_id, record.id)

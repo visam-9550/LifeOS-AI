@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
 import { ChevronRight, LogOut, Menu, Monitor, Moon, Settings, Sun } from "lucide-react";
 import { navItemFor } from "@/components/layout/nav-items";
+import { NotificationBell } from "@/components/layout/notification-bell";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useLogout, useUpdateProfile } from "@/hooks/use-session";
@@ -73,6 +74,7 @@ export function AppTopbar({ drawerOpen, onOpenDrawer }: { drawerOpen: boolean; o
           )}
         </ol>
       </nav>
+      <NotificationBell />
       <ThemeToggle />
       <UserMenu />
     </header>

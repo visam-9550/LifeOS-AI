@@ -43,7 +43,7 @@ async def list_transactions(type: Literal["income", "expense", "all"] = "all", c
                             from_date: str | None = Query(None, max_length=32), to_date: str | None = Query(None, max_length=32),
                             min_amount: str | None = Query(None, max_length=20), max_amount: str | None = Query(None, max_length=20),
                             q: str | None = Query(None, max_length=100), status: Literal["posted", "pending"] | None = None,
-                            limit: int = Query(20, ge=1, le=50), user: User = Depends(current_user),
+                            limit: int = Query(20, ge=1, le=200), user: User = Depends(current_user),
                             container: Container = Depends(get_container)) -> f.TransactionListOut:
     query = build(f.TransactionListIn, type=type, category=category, from_date=from_date, to_date=to_date, min_amount=min_amount,
                                 max_amount=max_amount, q=q, status=status, limit=limit)

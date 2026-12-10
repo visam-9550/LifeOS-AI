@@ -42,10 +42,11 @@ def test_token_overlap_treats_empty_keys_as_unknown():
 async def test_expense_is_recorded_only_when_the_user_asks_and_carries_provenance(authed, llm, db):
     mention = await run(authed, llm, "I spent Rs 450 on groceries today.",
                         step("s1", "FINANCE", "CREATE_EXPENSE", amount="450", currency="INR", category="groceries"), action=False)
-    assert mention["execution"]["error_code"] == "authorization_failed"  # merely mentioning spending records nothing
-    assert await db.financial_transactions.count_documents({}) == 0
-    reply = mention["response"]
-    assert "haven't changed anything" in reply and "Record it" in reply  # a hint, not a dead-end "I couldn't do that"
+    # read as a mere mention: nothing is recorded until the user confirms (one click), never a dead end
+    assert mention["execution_status"] == "awaiting_confirmation" and await db.financial_transactions.count_documents({}) == 0
+    assert "Record expense of INR 450.00" in mention["response"]
+    cancel = await authed.post(f"/api/v1/executions/{mention['execution']['id']}/cancel")
+    assert cancel.json()["status"] == "CANCELLED" and await db.financial_transactions.count_documents({}) == 0
     asked = await run(authed, llm, "Record that I spent Rs 450 on groceries today.",
                       step("s1", "FINANCE", "CREATE_EXPENSE", amount="450", currency="INR", category="groceries",
                            description="Big Bazaar", notes="weekly shop", date=day()))
@@ -151,8 +152,8 @@ async def test_invalid_filters_are_rejected(authed, query):
 
 
 async def test_pending_transactions_do_not_affect_reports_or_budgets_until_posted(authed):
-    await authed.post("/api/v1/finance/budgets", json={"category": "food", "amount": "1000", "currency": "INR"})
-    tx = (await authed.post("/api/v1/finance/transactions", json={"amount": "400", "currency": "INR", "category": "food",
+    await authed.post("/api/v1/finance/budgets", json={"category": "groceries", "amount": "1000", "currency": "INR"})
+    tx = (await authed.post("/api/v1/finance/transactions", json={"amount": "400", "currency": "INR", "category": "groceries",
                                                                   "status": "pending", "date": day()})).json()
     assert (await authed.get("/api/v1/finance/budgets")).json()["items"][0]["spent"] == "0.00"
     assert (await authed.get("/api/v1/finance/reports")).json()["currencies"] == []

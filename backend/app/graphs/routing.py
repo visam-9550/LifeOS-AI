@@ -25,6 +25,8 @@ def make_after_route_request(is_executable: Callable[[IntentResult], bool]) -> C
 
 
 def after_build_plan(state: AssistantState) -> str:
+    if state.get("answer_directly"):
+        return "general_path"
     return "validate_plan" if "plan" in state and "execution_id" not in state else "compose_execution_response"
 
 

@@ -69,6 +69,7 @@ class ActionService:
         self._users = users
         self._audit = audit_log
         self._llm = llm
+        self.calendar: Any = None  # CalendarService, attached by the container (Calendar can create events from action items)
 
     # ------------------------------------------------------------------ extraction
     async def extract(self, user_id: ObjectId, thread_id: str, account_hint: str | None = None) -> tuple[list[dict[str, Any]], int, int]:
@@ -266,10 +267,34 @@ class ActionService:
         audit("email_action_converted", user_id=str(user_id), item_id=str(doc["_id"]), to="reminder")
         return await self.get(user_id, ref), reminder
 
-    async def to_event(self, user_id: ObjectId, ref: str) -> None:
-        """Calendar events need a connected calendar provider. None exists yet, so this says so instead of pretending."""
-        await self.get(user_id, ref)
-        raise ProviderNotConnectedError("Calendar is not connected, so I cannot create an event. I can turn this into a task or a reminder instead.")
+    async def to_event(self, user_id: ObjectId, ref: str, *, start: str | None = None, end: str | None = None, duration_minutes: int | None = None,
+                       calendar: str | None = None) -> tuple[dict[str, Any], Any]:
+        """A Google Calendar event for an action item: at `start`, or all day on the deadline found in the email. The item is claimed first, so a
+        double click cannot create two events (and the event id is derived from the item, so a retry finds the same event)."""
+        from app.core.errors import ToolValidationError as _TVE
+        from app.schemas.calendar import EventCreateIn
+        doc = await self.get(user_id, ref)
+        if doc["status"] != "open":
+            raise EmailStateError("That action item was already converted or dismissed.")
+        if self.calendar is None or not (await self.calendar.status(user_id)).connected:
+            raise ProviderNotConnectedError("Google Calendar is not connected, so I cannot create an event. Connect it on the Calendar page, or turn this into a task or a reminder.")
+        when = start or doc.get("deadline_date")
+        if not when:
+            raise _TVE("When should the event be? Give a date (all day) or a date and time.")
+        try:
+            data = EventCreateIn(title=doc["text"][:300], start=when, end=end, duration_minutes=duration_minutes, calendar=calendar,
+                                 description=f"From an email conversation ({doc['account']}). Source: “{doc['quote'][:500]}”")
+        except ValidationError as exc:
+            raise _TVE("That date or time is not valid. Use a date such as 2026-11-30 or a date and time such as 2026-11-30T15:00.") from exc
+        await self._claim(user_id, doc, {"kind": "event", "pending": True})
+        try:
+            event = await self.calendar.create_event(user_id, data, idempotency_key=f"email-action:{doc['_id']}")
+        except Exception:
+            await self._items.set(user_id, doc["_id"], {"status": "open", "converted_to": None})
+            raise
+        await self._items.set(user_id, doc["_id"], {"converted_to": {"kind": "event", "id": event.id, "calendar_id": event.calendar_id}})
+        audit("email_action_converted", user_id=str(user_id), item_id=str(doc["_id"]), to="event")
+        return await self.get(user_id, ref), event
 
     @staticmethod
     def view(d: dict[str, Any]) -> a.ActionItemOut:

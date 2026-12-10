@@ -52,3 +52,27 @@ def test_dataset_is_well_formed_and_uses_valid_intents():
         assert c["expected_primary"] in c["expected_intents"]
     assert {c["expected_primary"] for c in data} == valid  # every intent represented
     assert any(len(c["expected_intents"]) > 1 for c in data) and any(c["expected_clarification"] for c in data)
+
+
+def test_action_slices_confusion_and_over_under_clarification():
+    from evals.metrics import EvalCase as C, Prediction as P
+    cases = [C("a", "m", "FINANCE", ["FINANCE"], expected_action=True, tags=["finance_statement"]),
+             C("b", "m", "CALENDAR", ["CALENDAR"], expected_action=False, tags=["no_over_clarify"]),
+             C("c", "m", "EMAIL", ["EMAIL"], expected_clarification=True, tags=["clarification"])]
+    preds = [P("FINANCE", ["FINANCE"], False, 1, action=False, confidence=0.9),   # wrong action flag
+             P("PLANNER", ["PLANNER"], True, 1, action=False, confidence=0.4),    # wrong intent + needless question
+             P("EMAIL", ["EMAIL"], False, 1, action=True, confidence=0.8)]        # did not ask (action not scored)
+    m = compute_metrics(cases, preds)
+    assert m["action_accuracy"] == 0.5 and m["n_action_scored"] == 2
+    assert m["over_clarifications"] == 1 and m["under_clarifications"] == 1
+    assert m["case_pass_rate"] == 0.0
+    assert m["confusion"]["CALENDAR"] == {"PLANNER": 1}
+    assert m["per_slice"]["finance_statement"] == {"pass_rate": 0.0, "n": 1}
+    assert m["mean_confidence_correct"] == pytest.approx(0.85) and m["mean_confidence_wrong"] == pytest.approx(0.4)
+
+
+def test_stability_counts_cases_where_all_runs_agree():
+    from evals.metrics import stability
+    r1 = [pred("A"), pred("B")]
+    r2 = [pred("A"), pred("C")]
+    assert stability([r1, r2]) == 0.5 and stability([r1]) == 1.0

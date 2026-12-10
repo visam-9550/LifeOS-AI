@@ -45,6 +45,7 @@ class FakeProvider(EmailProvider):
         self.send_mode: Literal["ok", "fail", "unknown", "unknown_but_sent", "no_id", "reauth"] = "ok"
         self.fail_reads: Exception | None = None
         self._access: str = "read_write"
+        self._extra: list[str] = []
         self._counter = 0
 
     # ---- helpers for tests
@@ -61,14 +62,15 @@ class FakeProvider(EmailProvider):
             raise self.fail_reads
 
     # ---- OAuth
-    def authorization_url(self, *, state, code_challenge, redirect_uri, access, login_hint=None) -> str:
+    def authorization_url(self, *, state, code_challenge, redirect_uri, access, login_hint=None, extra_scopes=()) -> str:
         self._access = access
+        self._extra = list(extra_scopes)
         self.calls.append(("authorization_url", access, redirect_uri))
         return f"https://accounts.fake/auth?state={state}&challenge={code_challenge}&access={access}&redirect_uri={redirect_uri}"
 
     async def exchange_code(self, *, code, code_verifier, redirect_uri):
         self.calls.append(("exchange_code", code, code_verifier, redirect_uri))
-        scopes = self.grant_scopes if self.grant_scopes is not None else [*SCOPE_BASE, READ, *([COMPOSE] if self._access == "read_write" else [])]
+        scopes = self.grant_scopes if self.grant_scopes is not None else [*SCOPE_BASE, READ, *([COMPOSE] if self._access == "read_write" else []), *self._extra]
         return (OAuthTokens(access_token="fake-access-token-1", refresh_token="fake-refresh-token-1", expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
                             scopes=scopes), self.identity)
 

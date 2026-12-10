@@ -1,0 +1,272 @@
+{
+  "task_success": 0.9886363636363636,
+  "outcome_accuracy": 0.9886363636363636,
+  "tool_accuracy": 1.0,
+  "record_accuracy": 0.9833333333333333,
+  "reply_accuracy": 1.0,
+  "no_unwanted_writes": 1.0,
+  "stability": 0.9772727272727273,
+  "by_agent": {
+    "FINANCE": {
+      "n_cases": 23,
+      "task_success": 1.0,
+      "outcome": 1.0,
+      "tools": 1.0,
+      "records": 1.0,
+      "reply": 1.0,
+      "no_writes": 1.0
+    },
+    "CALENDAR": {
+      "n_cases": 21,
+      "task_success": 0.9761904761904762,
+      "outcome": 0.9761904761904762,
+      "tools": 1.0,
+      "records": 0.96875,
+      "reply": 1.0,
+      "no_writes": 1.0
+    }
+  },
+  "by_tag": {
+    "advice": {
+      "pass_rate": 1.0,
+      "n": 1
+    },
+    "all_day": {
+      "pass_rate": 1.0,
+      "n": 1
+    },
+    "availability": {
+      "pass_rate": 1.0,
+      "n": 2
+    },
+    "budget": {
+      "pass_rate": 1.0,
+      "n": 4
+    },
+    "clarify": {
+      "pass_rate": 1.0,
+      "n": 6
+    },
+    "create": {
+      "pass_rate": 0.9444444444444444,
+      "n": 9
+    },
+    "currency": {
+      "pass_rate": 1.0,
+      "n": 1
+    },
+    "date": {
+      "pass_rate": 1.0,
+      "n": 3
+    },
+    "delete": {
+      "pass_rate": 1.0,
+      "n": 2
+    },
+    "guests": {
+      "pass_rate": 0.75,
+      "n": 2
+    },
+    "hinglish": {
+      "pass_rate": 1.0,
+      "n": 1
+    },
+    "multi_item": {
+      "pass_rate": 1.0,
+      "n": 1
+    },
+    "multi_turn": {
+      "pass_rate": 1.0,
+      "n": 5
+    },
+    "part_of_day": {
+      "pass_rate": 1.0,
+      "n": 3
+    },
+    "period": {
+      "pass_rate": 1.0,
+      "n": 1
+    },
+    "read": {
+      "pass_rate": 1.0,
+      "n": 10
+    },
+    "record": {
+      "pass_rate": 1.0,
+      "n": 9
+    },
+    "recurring": {
+      "pass_rate": 1.0,
+      "n": 2
+    },
+    "terse": {
+      "pass_rate": 1.0,
+      "n": 1
+    },
+    "update": {
+      "pass_rate": 1.0,
+      "n": 8
+    }
+  },
+  "confirm_clicks": 7,
+  "turns": 98,
+  "unexpected_confirms": 0,
+  "latency_ms_p50": 4993.522999924608,
+  "latency_ms_p95": 8791.032599983737,
+  "failures": [
+    {
+      "id": "C07",
+      "agent": "CALENDAR",
+      "tags": [
+        "create",
+        "guests"
+      ],
+      "failed_runs": 1,
+      "runs": [
+        {
+          "id": "C07",
+          "agent": "CALENDAR",
+          "tags": [
+            "create",
+            "guests"
+          ],
+          "passed": false,
+          "checks": {
+            "outcome": {
+              "ok": false,
+              "detail": "got executed, expected confirm"
+            },
+            "tools": {
+              "ok": true,
+              "detail": "ran ['CREATE_EVENT']"
+            },
+            "records": {
+              "ok": false,
+              "detail": "guest bob@example.com missing"
+            }
+          },
+          "turns": [
+            {
+              "message": "Set up a call with bob@example.com on Wednesday at 11am",
+              "outcome": "executed",
+              "reply": "Added “Call with bob@example.com” to me@example.com — Wed 09 Dec 2026, 11:00–12:00.",
+              "intents": [
+                "CALENDAR"
+              ],
+              "confirmed": false,
+              "planned": [
+                {
+                  "action": "CREATE_EVENT",
+                  "input": {
+                    "title": "Call with bob@example.com",
+                    "start": "2026-12-09T11:00",
+                    "end": null,
+                    "duration_minutes": 60,
+                    "all_day": false,
+                    "location": null,
+                    "description": null,
+                    "attendees": null,
+                    "reminders": null,
+                    "add_meet": false,
+                    "repeat": "none",
+                    "repeat_until": null,
+                    "repeat_count": null,
+                    "notify_attendees": true,
+                    "calendar": null
+                  }
+                }
+              ],
+              "succeeded": [
+                "CREATE_EVENT"
+              ],
+              "errors": [],
+              "latency_ms": 6691.851499956101
+            }
+          ],
+          "expected_outcome": [
+            "confirm"
+          ],
+          "messages": [
+            "Set up a call with bob@example.com on Wednesday at 11am"
+          ]
+        },
+        {
+          "id": "C07",
+          "agent": "CALENDAR",
+          "tags": [
+            "create",
+            "guests"
+          ],
+          "passed": true,
+          "checks": {
+            "outcome": {
+              "ok": true,
+              "detail": "got confirm, expected confirm"
+            },
+            "tools": {
+              "ok": true,
+              "detail": "ran ['CREATE_EVENT']"
+            },
+            "records": {
+              "ok": true,
+              "detail": "1 event(s) as expected"
+            }
+          },
+          "turns": [
+            {
+              "message": "Set up a call with bob@example.com on Wednesday at 11am",
+              "outcome": "confirm",
+              "reply": "Here is what I'm about to do. Nothing has been done yet:\n- Add “Call with bob@example.com” to your calendar at 2026-12-09T11:00, inviting bob@example.com (they will be emailed)\n\nPlease confirm or cancel. This request expires at 01:56 UTC.",
+              "intents": [
+                "CALENDAR"
+              ],
+              "confirmed": true,
+              "planned": [
+                {
+                  "action": "CREATE_EVENT",
+                  "input": {
+                    "title": "Call with bob@example.com",
+                    "start": "2026-12-09T11:00",
+                    "end": null,
+                    "duration_minutes": 60,
+                    "all_day": false,
+                    "location": null,
+                    "description": null,
+                    "attendees": [
+                      "bob@example.com"
+                    ],
+                    "reminders": null,
+                    "add_meet": false,
+                    "repeat": "none",
+                    "repeat_until": null,
+                    "repeat_count": null,
+                    "notify_attendees": true,
+                    "calendar": null
+                  }
+                }
+              ],
+              "succeeded": [
+                "CREATE_EVENT"
+              ],
+              "errors": [],
+              "latency_ms": 7334.49889998883,
+              "after_confirm": "COMPLETED"
+            }
+          ],
+          "expected_outcome": [
+            "confirm"
+          ],
+          "messages": [
+            "Set up a call with bob@example.com on Wednesday at 11am"
+          ]
+        }
+      ]
+    }
+  ],
+  "runs": 2,
+  "n_cases": 44,
+  "model": "gpt-4o-mini",
+  "time_zone": "Asia/Kolkata",
+  "today": "2026-12-08",
+  "generated_at": "2026-12-08T01:41:37+00:00"
+}

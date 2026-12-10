@@ -144,7 +144,10 @@ async def test_invalid_tool_output_fails_the_step(tools_env, authed, llm):
 async def test_missing_required_field_asks_for_it_and_executes_nothing(tools_env, authed, llm):
     plan_for(llm, [P], step("a", "PLANNER", "CREATE_TASK"))  # no title
     body = (await chat(authed, "Create a task.")).json()
-    assert body["execution_status"] == "clarification_needed" and "title" in body["response"]
+    assert body["execution_status"] == "clarification_needed"
+    assert body["response"] == "To create task, I need one more detail:\n1. What should it be called?"  # a clear question, not a raw field name
+    q = body["follow_up"]["questions"]
+    assert body["follow_up"]["lead"] == "To create task, I need one more detail:" and q == [{"question": "What should it be called?", "field": "title", "required": True, "options": []}]
     assert tools_env.calls["create_task"] == 0
 
 
@@ -163,10 +166,13 @@ async def test_step_for_an_agent_the_user_did_not_request_is_rejected(tools_env,
     assert tools_env.calls["send_email"] == 0
 
 
-async def test_write_without_explicit_request_is_denied(tools_env, authed, llm):
+async def test_write_without_explicit_request_waits_for_one_click_confirmation(tools_env, authed, llm):
     plan_for(llm, [P], step("a", "PLANNER", "CREATE_TASK", title="Sneaky"), action=False)
     body = (await chat(authed, "I wonder about tasks.")).json()
-    assert body["execution"]["error_code"] == "authorization_failed" and tools_env.calls["create_task"] == 0
+    ex = body["execution"]
+    assert body["execution_status"] == "awaiting_confirmation" and ex["requires_confirmation"] and tools_env.calls["create_task"] == 0
+    r = await authed.post(f"/api/v1/executions/{ex['id']}/confirm", json={"plan_hash": ex["plan_hash"]})
+    assert r.status_code == 200 and r.json()["status"] == "COMPLETED" and tools_env.calls["create_task"] == 1
 
 
 async def test_unknown_fields_from_the_model_are_dropped(tools_env, authed, llm):

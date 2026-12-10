@@ -40,7 +40,7 @@ describe("chat store", () => {
     expect(s.sending).toBe(false);
     expect(s.conversationId).toBe("c1");
     expect(s.messages.map((m) => m.id)).toEqual(["u1", "a1"]);
-    expect(s.messages[1].analysis?.primary_intent).toBe("GENERAL");
+    expect(s.messages[1].executionStatus).toBe(response.execution_status);
   });
 
   it("rejects empty input and ignores sends while one is in flight", async () => {

@@ -11,6 +11,8 @@ from typing import Any
 from bson import ObjectId
 from langgraph.config import get_stream_writer
 
+from app.utils.when import local_now_text
+
 from app.agents.supervisor.intent_classifier import IntentClassifier, validate_intent_result
 from app.agents.supervisor.intent_router import build_handoffs, decide_route
 from app.agents.supervisor.response_generator import ResponseGenerator
@@ -44,7 +46,8 @@ class AssistantNodes:
         # Only non-sensitive fields reach prompts (no email, no hash).
         return {"user_context": {"first_name": user.full_name.split()[0],
                                  "now_utc": utcnow().strftime("%Y-%m-%d %H:%M UTC"),
-                                 "timezone": user.preferences.timezone}}
+                                 "timezone": user.preferences.timezone,
+                                 "local_now": local_now_text(user.preferences.timezone)}}
 
     async def load_history(self, state: AssistantState) -> dict[str, Any]:
         ctx = await self._context.load(ObjectId(state["user_id"]), ObjectId(state["conversation_id"]),
@@ -65,7 +68,11 @@ class AssistantNodes:
     async def generate_clarification(self, state: AssistantState) -> dict[str, Any]:
         question = await self._responder.clarification_question(state["intent"])
         get_stream_writer()({"type": "token", "text": question})
-        return {"response": question, "execution_status": "clarification_needed", "handoff": []}
+        follow = await self._responder.follow_ups(user_message=state["user_message"], reply=question, clarification=True)
+        if follow is not None and follow.questions:
+            follow = follow.model_copy(update={"lead": question[:300]})
+        return {"response": question, "execution_status": "clarification_needed", "handoff": [],
+                "follow_up": follow.model_dump(mode="json") if follow else None}
 
     async def route_request(self, state: AssistantState) -> dict[str, Any]:
         decision = decide_route(state["intent"])
@@ -93,7 +100,9 @@ class AssistantNodes:
         async for text in self._responder.stream_response(messages):
             chunks.append(text)
             writer({"type": "token", "text": text})
-        return {"response": "".join(chunks).strip()}
+        response = "".join(chunks).strip()
+        follow = await self._responder.follow_ups(user_message=state["user_message"], reply=response, clarification=False)
+        return {"response": response, "follow_up": follow.model_dump(mode="json") if follow else None}
 
     async def save_response(self, state: AssistantState) -> dict[str, Any]:
         """Persist the assistant reply. Runs only after successful generation."""
@@ -105,6 +114,8 @@ class AssistantNodes:
                     "latency_ms": int((time.monotonic() - state["started_at"]) * 1000)}
         if state.get("execution_summary"):  # Module 2: lets history and idempotent replays show the execution
             metadata["execution"] = state["execution_summary"]
+        if state.get("follow_up"):
+            metadata["follow_up"] = state["follow_up"]
         saved = await self._messages.create_assistant_message(
             user_id, conversation_id, user_message_id, state["response"], intent.primary_intent.value,
             intent.intent_reason, [a.value for a in intent.target_agents], metadata)
