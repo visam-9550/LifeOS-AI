@@ -1,0 +1,18 @@
+# Netlify reads THIS file when the site's base directory is empty (the repository root). It points the build at the Next.js app in
+# `frontend/`; without it Netlify builds the repository root, which has no Next.js app, and every URL is a 404.
+# If the dashboard's base directory is already set to `frontend`, Netlify reads frontend/netlify.toml instead (same settings).
+[build]
+  base = "frontend"
+  command = "npm run build"
+  # Relative to the base directory. The Next.js adapter below turns .next into the site (pages, server functions, rewrites, proxy).
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "22"
+  NEXT_TELEMETRY_DISABLED = "1"
+  # BACKEND_URL is set in the Netlify UI (Site configuration > Environment variables), never here.
+
+# Netlify's Next.js adapter (OpenNext). Netlify usually adds it automatically for Next.js sites; declaring it makes sure it always runs,
+# so server-rendered routes, the `proxy` (formerly middleware) and the /api/v1 rewrite work instead of serving .next as plain files.
+[[plugins]]
+  package = "@netlify/plugin-nextjs"
